@@ -77,6 +77,7 @@ async def play_sound(
             sound_url=f"/api/sounds/{sound.id}/file",
             display_name=sound.display_name,
             by=user.username,
+            by_user_id=user.id,
             at=play.played_at,
         )
     )

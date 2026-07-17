@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Table, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, Table, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -179,6 +179,34 @@ class UserBadge(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="badges")
+
+
+class UserMute(Base):
+    """One personal, time-limited mute: ``muter`` stops HEARING ``muted``.
+
+    Purely per-viewer: no broadcast, no feed entry, and the muted user is never
+    told. A row's existence IS the state — unlike a ban there is no indefinite
+    mode, so ``expires_at`` is NOT NULL and unmute is a plain row delete.
+    """
+
+    __tablename__ = "user_mutes"
+    __table_args__ = (
+        UniqueConstraint("muter_user_id", "muted_user_id", name="uq_user_mute"),
+        Index("ix_user_mutes_muter", "muter_user_id"),
+        CheckConstraint("muter_user_id <> muted_user_id", name="ck_user_mutes_not_self"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    muter_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    muted_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class UserCounter(Base):

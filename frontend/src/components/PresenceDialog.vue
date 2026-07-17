@@ -1,7 +1,7 @@
 <template>
   <div class="modal is-active">
     <div class="modal-background" @click="emit('close')" />
-    <div class="modal-card" :class="{ 'modal-card--wide': isSuperadmin || isBanmaster }">
+    <div class="modal-card modal-card--wide">
       <header class="modal-card-head">
         <p class="modal-card-title">
           Live users
@@ -19,6 +19,7 @@
               <th>Role</th>
               <th>Volume</th>
               <th>IP</th>
+              <th>Mute</th>
               <th v-if="isSuperadmin">Theme</th>
               <th v-if="isSuperadmin || isBanmaster">Ban</th>
             </tr>
@@ -46,6 +47,30 @@
                 </span>
               </td>
               <td><code>{{ u.ip }}</code></td>
+              <!-- Personal mute: everyone gets it, and — unlike Ban — the
+                   superadmin is not exempt (it is a private preference, not a
+                   punishment, and is invisible to the target). -->
+              <td>
+                <span v-if="u.id === me?.id" class="has-text-grey">—</span>
+                <b-button
+                  v-else-if="mutes.isMuted(u.id)"
+                  size="is-small"
+                  type="is-success"
+                  icon-left="volume-high"
+                  :title="`Muted until ${formatExpiry(u.id)}`"
+                  @click="unmute(u)"
+                >
+                  Unmute
+                </b-button>
+                <div v-else class="select is-small">
+                  <select :value="''" @change="applyMute(u, $event)">
+                    <option value="" disabled>Mute…</option>
+                    <option v-for="(m, i) in mutePresets" :key="m.label" :value="i">
+                      {{ m.label }}
+                    </option>
+                  </select>
+                </div>
+              </td>
               <td v-if="isSuperadmin">
                 <div v-if="u.id !== me?.id" class="select is-small">
                   <select :value="''" @change="applyTheme(u, $event)">
@@ -100,6 +125,7 @@ import { useEscapeClose } from "@/composables/useEscapeClose";
 import { useUserStore } from "@/stores/user";
 import { useWsStore } from "@/stores/ws";
 import { useAdminStore } from "@/stores/admin";
+import { usePersonalMutesStore } from "@/stores/personalMutes";
 import type { ThemeMode, Skin } from "@/stores/theme";
 
 const emit = defineEmits<(e: "close") => void>();
@@ -109,6 +135,7 @@ const userStore = useUserStore();
 const { me, isSuperadmin, isBanmaster } = storeToRefs(userStore);
 const ws = useWsStore();
 const admin = useAdminStore();
+const mutes = usePersonalMutesStore();
 
 interface ThemePreset {
   label: string;
@@ -160,6 +187,36 @@ function unban(u: PresenceUser): void {
   void admin.setBan(u.id, false, null);
 }
 
+interface MutePreset {
+  label: string;
+  durationMinutes: number;
+}
+
+// No "Indefinite": a personal mute is always timed.
+const mutePresets: MutePreset[] = [
+  { label: "1 minute", durationMinutes: 1 },
+  { label: "5 minutes", durationMinutes: 5 },
+  { label: "30 minutes", durationMinutes: 30 },
+  { label: "1 hour", durationMinutes: 60 },
+];
+
+function applyMute(u: PresenceUser, ev: Event): void {
+  const sel = ev.target as HTMLSelectElement;
+  const m = mutePresets[Number(sel.value)];
+  sel.value = "";
+  if (!m) return;
+  void mutes.mute(u.id, m.durationMinutes);
+}
+
+function unmute(u: PresenceUser): void {
+  void mutes.unmute(u.id);
+}
+
+function formatExpiry(userId: number): string {
+  const at = mutes.expiresAt(userId);
+  return at ? new Date(at).toLocaleTimeString() : "";
+}
+
 function volumeIcon(v: number): string {
   if (v === 0) return "volume-xmark";
   if (v <= 33) return "volume-low";
@@ -169,8 +226,9 @@ function volumeIcon(v: number): string {
 </script>
 
 <style scoped>
-/* Superadmin rows carry extra columns (Theme + Ban); widen the card so the
-   table fits without horizontal scrolling. Bulma's default is 640px. */
+/* Every row carries a Mute column, and superadmin/banmaster rows add Theme and
+   Ban on top; widen the card so the table fits without horizontal scrolling.
+   Bulma's default is 640px. */
 @media screen and (min-width: 769px) {
   .modal-card--wide {
     width: 850px;

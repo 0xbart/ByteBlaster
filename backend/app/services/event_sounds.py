@@ -68,8 +68,13 @@ def set_cache(event_type: str, sound_id: int | None) -> None:
     _cache[event_type] = sound_id
 
 
-async def emit(event_type: str) -> None:
+async def emit(event_type: str, actor_user_id: int | None = None) -> None:
     """Broadcast the configured sound for ``event_type`` if one is set.
+
+    ``actor_user_id`` is the user the event is about (user_online/user_offline),
+    passed through so a client can skip the audio for someone it has personally
+    muted. Left None for events with no personal actor, which are therefore
+    never personally suppressed.
 
     Never raises: a failure here must not break the triggering action.
     Global mute suppresses event sounds too.
@@ -95,6 +100,7 @@ async def emit(event_type: str) -> None:
             WsEventSoundEvent(
                 event_type=event_type,
                 sound_url=_sound_url(sound_id),
+                actor_user_id=actor_user_id,
                 at=datetime.now(tz=UTC),
             )
         )

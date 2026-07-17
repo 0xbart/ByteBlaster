@@ -7,6 +7,7 @@ import { useCategoriesStore } from "@/stores/categories";
 import { useStatsStore } from "@/stores/stats";
 import { useAudioStore } from "@/stores/audio";
 import { useGlobalMuteStore } from "@/stores/globalMute";
+import { usePersonalMutesStore } from "@/stores/personalMutes";
 import { usePartyStore } from "@/stores/party";
 import { celebrate } from "./useConfetti";
 import { usePresenceStore, type PresenceUser } from "@/stores/presence";
@@ -18,10 +19,10 @@ import { useUserStore } from "@/stores/user";
 import { useBadgesStore } from "@/stores/badges";
 import { floatVote } from "./useVoteGlyph";
 import { useAudioPlayer } from "./useAudioPlayer";
-import type { PlayOut, SoundOut } from "@/api";
+import type { PlayOut, SoundOut, UserMuteOut } from "@/api";
 
 type WsEvent =
-  | { type: "play"; play_id: number; sound_id: number; play_count: number; sound_url: string; display_name: string; by: string; at: string }
+  | { type: "play"; play_id: number; sound_id: number; play_count: number; sound_url: string; display_name: string; by: string; by_user_id: number; at: string }
   | { type: "vote"; play_id: number; by: string; direction: "up" | "down"; up: number; down: number; voters: VoteVoter[]; at: string }
   | { type: "sound_added"; sound: SoundOut; by: string }
   | { type: "sound_updated"; sound: SoundOut; by: string }
@@ -36,7 +37,8 @@ type WsEvent =
   | { type: "banned"; user_id: number; username: string; active: boolean; expires_at: string | null; duration_minutes: number | null; by: string | null }
   | { type: "theme_set"; mode: ThemeMode; skin: Skin; by: string }
   | { type: "badge_earned"; user_id: number; username: string; badge_key: string; badge_name: string; tier: number; icon: string; secret: boolean; at: string }
-  | { type: "event_sound"; event_type: string; sound_url: string; at: string };
+  | { type: "event_sound"; event_type: string; sound_url: string; actor_user_id: number | null; at: string }
+  | { type: "personal_mutes"; mutes: UserMuteOut[] };
 
 function wsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -51,6 +53,7 @@ export function useWebSocket() {
   const stats = useStatsStore();
   const audioStore = useAudioStore();
   const globalMute = useGlobalMuteStore();
+  const personalMutes = usePersonalMutesStore();
   const party = usePartyStore();
   const presence = usePresenceStore();
   const theme = useThemeStore();
@@ -74,14 +77,16 @@ export function useWebSocket() {
   function dispatch(ev: WsEvent): void {
     switch (ev.type) {
       case "play":
-        audio.play(ev.sound_url);
+        // A personal mute suppresses the audio only — everything below still
+        // runs, so the muted user's activity stays visible in the feed.
+        if (!personalMutes.isMuted(ev.by_user_id)) audio.play(ev.sound_url);
         // The full PlayOut isn't sent over WS to keep payload small; build a
         // shim entry for the history panel. The next /plays refresh re-syncs.
         history.prependPlay({
           id: ev.play_id,
           sound_id: ev.sound_id,
           sound_display_name: ev.display_name,
-          played_by_user_id: 0,
+          played_by_user_id: ev.by_user_id,
           played_by_username: ev.by,
           played_at: ev.at,
         } satisfies PlayOut);
@@ -92,7 +97,13 @@ export function useWebSocket() {
       case "event_sound":
         // Configurable system-event sound: just play it. No history/vote/stats
         // (unlike "play"). Local mute/volume is respected by the audio player.
+        // Events with an actor (user_online/user_offline) are skipped when that
+        // actor is personally muted; actor-less events always play.
+        if (ev.actor_user_id !== null && personalMutes.isMuted(ev.actor_user_id)) break;
         audio.play(ev.sound_url);
+        break;
+      case "personal_mutes":
+        personalMutes.setMutes(ev.mutes);
         break;
       case "vote":
         votes.applyVote(ev);

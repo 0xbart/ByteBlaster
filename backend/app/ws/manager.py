@@ -42,7 +42,7 @@ class ConnectionManager:
         await self.broadcast_presence()
         if became_online:
             from ..services import event_sounds
-            await event_sounds.emit("user_online")
+            await event_sounds.emit("user_online", actor_user_id=client.user_id)
 
     async def disconnect(self, ws: WebSocket) -> None:
         async with self._lock:
@@ -54,7 +54,9 @@ class ConnectionManager:
         await self.broadcast_presence()
         if went_offline:
             from ..services import event_sounds
-            await event_sounds.emit("user_offline")
+            # went_offline implies client is not None.
+            assert client is not None
+            await event_sounds.emit("user_offline", actor_user_id=client.user_id)
 
     def online_users(self) -> list[WsClient]:
         # Dedupe by user_id; ordering by username makes the UI list stable.

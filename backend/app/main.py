@@ -16,6 +16,7 @@ from .routers import (
     explore,
     global_mute,
     me,
+    mutes,
     plays,
     sounds,
     stats,
@@ -26,6 +27,7 @@ from .db import SessionLocal
 from .services import badges as badges_service
 from .services import ban as ban_service
 from .services import event_sounds as event_sounds_service
+from .services import personal_mute as personal_mute_service
 from .services import scheduled_badges
 from .ws import router as ws_router
 
@@ -39,6 +41,8 @@ def _operation_id(route: APIRoute) -> str:
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # Re-arm auto-unban tasks for bans that outlived a backend restart.
     await ban_service.reschedule_all()
+    # Same for personal mutes.
+    await personal_mute_service.reschedule_all()
     # Load configured event→sound mappings into the in-memory cache.
     async with SessionLocal() as session:
         await event_sounds_service.load(session)
@@ -78,6 +82,7 @@ app.include_router(users.router, prefix="/api")
 app.include_router(stats.router, prefix="/api")
 app.include_router(explore.router, prefix="/api")
 app.include_router(global_mute.router, prefix="/api")
+app.include_router(mutes.router, prefix="/api")
 app.include_router(editor.router, prefix="/api")
 app.include_router(badges.router, prefix="/api")
 app.include_router(event_sounds.router, prefix="/api")

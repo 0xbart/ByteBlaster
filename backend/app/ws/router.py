@@ -34,6 +34,13 @@ async def ws_endpoint(
         await websocket.close(code=4401)
         return
 
+    # Read the personal-mute list BEFORE accepting: doing this DB roundtrip
+    # after accept leaves a window in which the client can vanish, and the
+    # receive loop below then raises RuntimeError instead of WebSocketDisconnect.
+    from ..services import personal_mute as _pm
+    from ..schemas import WsPersonalMutesEvent
+    _mutes = WsPersonalMutesEvent(mutes=await _pm.list_for(session, user.id)).model_dump(mode="json")
+
     await manager.connect(
         websocket,
         WsClient(
@@ -56,6 +63,13 @@ async def ws_endpoint(
                 active=_state.active, by=_state.by, at=_state.at, expires_at=_state.expires_at
             ).model_dump(mode="json")
         )
+    except Exception:  # noqa: BLE001
+        pass
+    # Send this socket its own personal-mute list, so a freshly opened tab can
+    # suppress muted users from the first event on. Sent to THIS socket only —
+    # a reconnecting tab must not re-snapshot the user's other tabs.
+    try:
+        await websocket.send_json(_mutes)
     except Exception:  # noqa: BLE001
         pass
     try:

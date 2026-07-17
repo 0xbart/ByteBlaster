@@ -59,6 +59,17 @@ class UserBanIn(BaseModel):
     duration_minutes: int | None = Field(default=None, ge=1, le=60 * 24 * 30)
 
 
+class UserMuteIn(BaseModel):
+    # Required: a personal mute is always timed (no indefinite mode, cf. UserBanIn).
+    duration_minutes: int = Field(ge=1, le=60 * 24)
+
+
+class UserMuteOut(BaseModel):
+    muted_user_id: int
+    username: str
+    expires_at: datetime
+
+
 class CategoryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -334,6 +345,9 @@ class WsPlayEvent(BaseModel):
     sound_url: str
     display_name: str
     by: str
+    # Actor id: lets a client skip the audio if it has personally muted the player
+    # (the event itself is still delivered so the activity feed stays complete).
+    by_user_id: int
     at: datetime
 
 
@@ -343,6 +357,10 @@ class WsEventSoundEvent(BaseModel):
     type: Literal["event_sound"] = "event_sound"
     event_type: str
     sound_url: str
+    # The user the event is about, when there is one (user_online/user_offline).
+    # None for events with no personal actor (badge_earned, user_banned/unbanned),
+    # which are therefore never suppressed by a personal mute.
+    actor_user_id: int | None = None
     at: datetime
 
 
@@ -425,6 +443,18 @@ class PresenceUser(BaseModel):
 class WsPresenceEvent(BaseModel):
     type: Literal["presence"] = "presence"
     users: list[PresenceUser]
+
+
+class WsPersonalMutesEvent(BaseModel):
+    """The recipient's own personal mute list — sent only to that user's sockets.
+
+    Full snapshot, not a delta (mirrors WsPresenceEvent): the server is the
+    source of truth and the client overwrites, so a missed event self-heals on
+    the next push or reconnect.
+    """
+
+    type: Literal["personal_mutes"] = "personal_mutes"
+    mutes: list[UserMuteOut]
 
 
 class GlobalMuteState(BaseModel):

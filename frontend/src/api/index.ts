@@ -33,3 +33,4 @@ export type MemberOut = components["schemas"]["MemberOut"];
 export type BadgeProgressOut = components["schemas"]["BadgeProgressOut"];
 export type MeBadgesOut = components["schemas"]["MeBadgesOut"];
 export type EventSoundOut = components["schemas"]["EventSoundOut"];
+export type UserMuteOut = components["schemas"]["UserMuteOut"];

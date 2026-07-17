@@ -70,6 +70,8 @@ ONESHOT: tuple[BadgeSpec, ...] = (
               "stop-circle", "special"),
     BadgeSpec("silencer", "Silencer", "Mute everyone with a global mute.",
               "volume-off", "special"),
+    BadgeSpec("silence_please", "Silence please", "Personally mute another user.",
+              "account-off", "special"),
     BadgeSpec("sourcerer", "Sourcerer", "Add sounds from every source: YouTube, "
               "MyInstants and local.", "source-branch", "sourcing"),
     # Secret — hidden in the catalog until earned.
