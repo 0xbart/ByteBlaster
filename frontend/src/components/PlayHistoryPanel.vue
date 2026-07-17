@@ -6,14 +6,19 @@
         <li v-for="it in history.items" :key="it.key">
           <template v-if="it.kind === 'play'">
             <b-icon
-              icon="circle-play"
+              :icon="it.muted ? 'volume-xmark' : 'circle-play'"
               pack="fas"
               size="is-small"
               class="play-icon play-icon--clickable"
+              :class="{ 'has-text-grey': it.muted }"
               @click="sounds.play(it.soundId)"
             />
-            <strong class="play-user" :title="it.username">{{ clipName(it.username) }}</strong>
-            <em class="play-name" :title="it.soundName">{{ it.soundName }}</em>
+            <strong
+              class="play-user"
+              :class="{ 'is-muted': it.muted }"
+              :title="it.muted ? `${it.username} (muted)` : it.username"
+            >{{ clipName(it.username) }}</strong>
+            <em class="play-name" :class="{ 'is-muted': it.muted }" :title="it.soundName">{{ it.soundName }}</em>
             <span
               v-if="voteTally(it.playId)"
               class="vote-tally is-size-7"
@@ -198,6 +203,10 @@ function relativeTime(iso: string): string {
 }
 .play-icon--clickable {
   cursor: pointer;
+}
+.is-muted {
+  text-decoration: line-through;
+  opacity: 0.6;
 }
 .vote-tally {
   flex: 0 0 auto;

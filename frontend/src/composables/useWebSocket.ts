@@ -76,10 +76,12 @@ export function useWebSocket() {
 
   function dispatch(ev: WsEvent): void {
     switch (ev.type) {
-      case "play":
-        // A personal mute suppresses the audio only — everything below still
-        // runs, so the muted user's activity stays visible in the feed.
-        if (!personalMutes.isMuted(ev.by_user_id)) audio.play(ev.sound_url);
+      case "play": {
+        // A personal mute suppresses the audio only — the play still enters the
+        // feed (flagged `muted` so the panel can mark it) so the muted user's
+        // activity stays visible.
+        const muted = personalMutes.isMuted(ev.by_user_id);
+        if (!muted) audio.play(ev.sound_url);
         // The full PlayOut isn't sent over WS to keep payload small; build a
         // shim entry for the history panel. The next /plays refresh re-syncs.
         history.prependPlay({
@@ -89,11 +91,12 @@ export function useWebSocket() {
           played_by_user_id: ev.by_user_id,
           played_by_username: ev.by,
           played_at: ev.at,
-        } satisfies PlayOut);
+        } satisfies PlayOut, muted);
         stats.bump(ev.sound_id, ev.display_name, ev.by);
         votes.openPopup(ev.play_id, ev.display_name, ev.by, ev.play_count);
         if (party.active) celebrate();
         break;
+      }
       case "event_sound":
         // Configurable system-event sound: just play it. No history/vote/stats
         // (unlike "play"). Local mute/volume is respected by the audio player.

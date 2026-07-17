@@ -3,11 +3,12 @@ import { ref } from "vue";
 
 import { api } from "@/api";
 import type { PlayOut } from "@/api";
+import { usePersonalMutesStore } from "@/stores/personalMutes";
 
 const MAX_ITEMS = 50;
 
 export type FeedItem =
-  | { kind: "play"; key: string; playId: number; soundId: number; username: string; soundName: string; at: string }
+  | { kind: "play"; key: string; playId: number; soundId: number; username: string; soundName: string; at: string; muted: boolean }
   | { kind: "join"; key: string; username: string; at: string }
   | { kind: "leave"; key: string; username: string; at: string }
   | { kind: "sound_added"; key: string; username: string; soundName: string; at: string }
@@ -23,6 +24,7 @@ export const useHistoryStore = defineStore("history", () => {
   const items = ref<FeedItem[]>([]);
 
   async function refresh(): Promise<void> {
+    const mutes = usePersonalMutesStore();
     const { data } = await api.GET("/api/plays", {
       params: { query: { limit: MAX_ITEMS } },
     });
@@ -35,11 +37,12 @@ export const useHistoryStore = defineStore("history", () => {
         username: p.played_by_username,
         soundName: p.sound_display_name,
         at: p.played_at,
+        muted: mutes.isMuted(p.played_by_user_id),
       }));
     }
   }
 
-  function prependPlay(entry: PlayOut): void {
+  function prependPlay(entry: PlayOut, muted = false): void {
     items.value = [
       {
         kind: "play" as const,
@@ -49,6 +52,7 @@ export const useHistoryStore = defineStore("history", () => {
         username: entry.played_by_username,
         soundName: entry.sound_display_name,
         at: entry.played_at,
+        muted,
       },
       ...items.value,
     ].slice(0, MAX_ITEMS);
