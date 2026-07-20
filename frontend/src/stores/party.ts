@@ -10,9 +10,17 @@ export const usePartyStore = defineStore("party", () => {
     active.value = !active.value;
   }
 
-  watch(active, (v) => {
-    localStorage.setItem(STORAGE_KEY, v ? "1" : "0");
-  });
+  // The html class is how page-wide party CSS hooks in — the same approach the
+  // theme store uses for data-theme/data-skin. `immediate` matters because the
+  // initial value comes from localStorage, so party can already be on at load.
+  watch(
+    active,
+    (v) => {
+      localStorage.setItem(STORAGE_KEY, v ? "1" : "0");
+      document.documentElement.classList.toggle("party-on", v);
+    },
+    { immediate: true },
+  );
 
   return { active, toggle };
 });

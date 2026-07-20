@@ -1,5 +1,5 @@
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'party-shake': shaking }">
     <MatrixRain v-if="theme.skin === 'cyber'" />
     <MoneyRain v-if="theme.skin === 'money'" />
     <StampRain v-if="theme.skin === 'government'" />
@@ -151,6 +151,17 @@
     </nav>
     <div v-if="party.active" class="party-rainbow party-rainbow--top" aria-hidden="true" />
     <div v-if="party.active" class="party-rainbow party-rainbow--bottom" aria-hidden="true" />
+    <div
+      v-if="party.active"
+      class="party-hue-veil"
+      :class="{ 'is-flashing': discoFlash }"
+      aria-hidden="true"
+    />
+    <div v-if="party.active" class="party-marquee" aria-hidden="true">
+      <span class="party-marquee__track">
+        🎉 PARTY MODE ENGAGED 🎉 TURN IT UP 🔊 NOBODY IS SAFE 🕺 PARTY MODE ENGAGED 🎉
+      </span>
+    </div>
 
     <div v-if="!audioUnlocked" class="audio-locked-banner">
       <b-icon icon="volume-mute" pack="fas" size="is-small" class="mr-2" />
@@ -258,6 +269,10 @@ import { useStatsStore } from "./stores/stats";
 import { useGlobalMuteStore } from "./stores/globalMute";
 import { usePartyStore } from "./stores/party";
 import { releaseBalloons } from "./composables/useBalloons";
+import { releaseEmoji } from "./composables/useEmojiRain";
+import { startSparkleTrail, stopSparkleTrail } from "./composables/useSparkleTrail";
+import { prefersReducedMotion } from "./composables/useReducedMotion";
+import { celebrate } from "./composables/useConfetti";
 import { usePresenceStore } from "./stores/presence";
 import { useThemeStore } from "./stores/theme";
 import { useAudioStore } from "./stores/audio";
@@ -339,15 +354,65 @@ const {
   stopAll: audioStop,
 } = useAudioPlayer();
 
+const shaking = ref(false);
+const discoFlash = ref(false);
+let shakeTimer: number | null = null;
+let flashTimer: number | null = null;
+
+function shakeScreen(): void {
+  if (prefersReducedMotion()) return;
+  shaking.value = false;
+  if (shakeTimer !== null) window.clearTimeout(shakeTimer);
+  void requestAnimationFrame(() => {
+    shaking.value = true;
+    shakeTimer = window.setTimeout(() => {
+      shaking.value = false;
+      shakeTimer = null;
+    }, 320);
+  });
+}
+
 let lastBalloonTrigger = 0;
 watch(audioPlayingCount, (n, prev) => {
   if (!party.active) return;
-  if (n < 3) return;
   if (n <= (prev ?? 0)) return;
+  // Every new sound rattles the shell; three at once escalates to the full
+  // balloons + emoji + disco flash treatment.
+  shakeScreen();
+  if (n < 3) return;
   if (Date.now() - lastBalloonTrigger < 400) return;
   lastBalloonTrigger = Date.now();
   releaseBalloons(8);
+  releaseEmoji(10);
+  if (!prefersReducedMotion()) {
+    discoFlash.value = false;
+    if (flashTimer !== null) window.clearTimeout(flashTimer);
+    void requestAnimationFrame(() => {
+      discoFlash.value = true;
+      flashTimer = window.setTimeout(() => {
+        discoFlash.value = false;
+        flashTimer = null;
+      }, 440);
+    });
+  }
 });
+
+// Unprompted confetti every 10-25s while party is on, because of course.
+let confettiTimer: number | null = null;
+function scheduleConfetti(): void {
+  confettiTimer = window.setTimeout(
+    () => {
+      if (!party.active) return;
+      celebrate();
+      scheduleConfetti();
+    },
+    10_000 + Math.random() * 15_000,
+  );
+}
+function stopConfettiTimer(): void {
+  if (confettiTimer !== null) window.clearTimeout(confettiTimer);
+  confettiTimer = null;
+}
 
 watch(
   () => audio.muted,
@@ -370,13 +435,38 @@ watch(
   },
 );
 
-// Party Animal: awarded the moment party mode is switched on.
+// Party Animal: awarded the moment party mode is switched on. Deliberately not
+// `immediate` — party can already be on from localStorage at load, and that
+// shouldn't re-report the badge on every refresh.
 watch(
   () => party.active,
   (active) => {
     if (active) void badges.reportSecret("party_animal");
   },
 );
+
+// Effects that need listeners/timers rather than plain CSS. This one *is*
+// immediate, so a reload with party already on still gets them.
+watch(
+  () => party.active,
+  (active) => {
+    stopConfettiTimer();
+    if (active) {
+      startSparkleTrail();
+      scheduleConfetti();
+    } else {
+      stopSparkleTrail();
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(() => {
+  stopSparkleTrail();
+  stopConfettiTimer();
+  if (shakeTimer !== null) window.clearTimeout(shakeTimer);
+  if (flashTimer !== null) window.clearTimeout(flashTimer);
+});
 
 function onVolumeInput(ev: Event): void {
   const target = ev.target as HTMLInputElement;

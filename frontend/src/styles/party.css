@@ -1,5 +1,23 @@
-/* Party-mode global effects (balloons + button bounce + navbar accents). */
+/* Party-mode global effects. Everything visual is gated behind `html.party-on`
+   (set by stores/party.ts) so this file costs nothing when party is off. */
 
+/* --- Skin-aware palette -------------------------------------------------- */
+/* Party effects follow the active skin: cyber stays neon, money stays green.
+   The default skin keeps the classic hardcoded rainbow. */
+:root {
+  --party-1: var(--bulma-primary);
+  --party-2: var(--bulma-info);
+  --party-3: var(--bulma-link);
+  --party-4: var(--bulma-primary);
+}
+html[data-skin="default"] {
+  --party-1: #ff6b6b;
+  --party-2: #ffd93d;
+  --party-3: #6bcb77;
+  --party-4: #4d96ff;
+}
+
+/* --- Balloons ------------------------------------------------------------ */
 .balloon-stage {
   position: fixed;
   inset: 0;
@@ -32,36 +50,132 @@
   }
 }
 
-@keyframes party-bounce {
-  0% {
-    transform: rotate(var(--tilt, 0deg)) scale(1) translate(0, 0);
+/* --- Emoji rain ---------------------------------------------------------- */
+.emoji-stage {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 29;
+  overflow: hidden;
+}
+.party-emoji {
+  position: absolute;
+  top: -3rem;
+  line-height: 1;
+  animation: emoji-fall linear forwards;
+  will-change: transform;
+}
+@keyframes emoji-fall {
+  to {
+    transform: translateY(110vh) rotate(var(--spin, 360deg));
+    opacity: 0.85;
   }
-  10% {
-    transform: rotate(calc(var(--tilt, 0deg) + 4deg)) scale(1.05) translate(-2px, 0);
+}
+
+/* --- Sparkle trail ------------------------------------------------------- */
+.party-sparkle {
+  position: fixed;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 31;
+  animation: sparkle-fade 700ms ease-out forwards;
+}
+@keyframes sparkle-fade {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
   }
-  20% {
-    transform: rotate(calc(var(--tilt, 0deg) - 4deg)) scale(1.05) translate(2px, 0);
+  to {
+    opacity: 0;
+    transform: scale(0.2) translateY(14px);
   }
-  35% {
-    transform: rotate(calc(var(--tilt, 0deg) + 3deg)) scale(1.07) translate(-2px, 1px);
+}
+
+/* --- Sound buttons: permanent tilt + seesaw ------------------------------ */
+/* The seesaw uses the standalone `rotate:` property while the click bounce uses
+   `transform:` and the hover dodge uses `translate:`. Three independent
+   properties, so all three compose instead of overwriting each other.
+   The negative delay (from --phase, set per sound id in SoundButton.vue) starts
+   each button mid-cycle so the grid ripples rather than flapping in unison. */
+html.party-on .sound-button {
+  animation: party-seesaw 2.4s ease-in-out infinite;
+  animation-delay: calc(var(--phase, 0s) * -1);
+}
+@keyframes party-seesaw {
+  0%,
+  100% {
+    rotate: calc(var(--tilt, 0deg) - 4deg);
   }
   50% {
-    transform: rotate(calc(var(--tilt, 0deg) - 3deg)) scale(1.06) translate(2px, -1px);
+    rotate: calc(var(--tilt, 0deg) + 4deg);
+  }
+}
+
+/* Click bounce — rotation deliberately left out, the seesaw owns it. */
+@keyframes party-bounce {
+  0% {
+    transform: scale(1) translate(0, 0);
+  }
+  10% {
+    transform: scale(1.05) translate(-2px, 0);
+  }
+  20% {
+    transform: scale(1.05) translate(2px, 0);
+  }
+  35% {
+    transform: scale(1.07) translate(-2px, 1px);
+  }
+  50% {
+    transform: scale(1.06) translate(2px, -1px);
   }
   65% {
-    transform: rotate(calc(var(--tilt, 0deg) + 2deg)) scale(0.98) translate(-1px, 0);
+    transform: scale(0.98) translate(-1px, 0);
   }
   80% {
-    transform: rotate(calc(var(--tilt, 0deg) - 2deg)) scale(0.99) translate(1px, 0);
+    transform: scale(0.99) translate(1px, 0);
   }
   100% {
-    transform: rotate(var(--tilt, 0deg)) scale(1) translate(0, 0);
+    transform: scale(1) translate(0, 0);
   }
 }
 .party-bounce {
   animation: party-bounce 380ms ease-in-out;
 }
 
+/* --- Annoyances ---------------------------------------------------------- */
+/* Buttons dodge the cursor. 6px keeps the pointer well inside a >=180px grid
+   cell, so this never turns into a hover on/off flicker loop. */
+html.party-on .sound-button:hover {
+  translate: 6px -4px;
+  transition: translate 120ms ease-out;
+}
+
+html.party-on {
+  --bulma-family-primary: "Comic Sans MS", "Comic Neue", "Chalkboard SE", cursive;
+}
+
+/* One lazy barrel roll per label, staggered far apart via --phase so only the
+   odd button spins at any moment instead of the whole grid at once. */
+html.party-on .sound-label {
+  display: inline-block;
+  animation: party-label-spin 8s ease-in-out infinite;
+  animation-delay: calc(var(--phase, 0s) * -4);
+}
+@keyframes party-label-spin {
+  0%,
+  92%,
+  100% {
+    transform: rotate(0deg);
+  }
+  96% {
+    transform: rotate(360deg);
+  }
+}
+
+/* --- Navbar toggle + rainbow bars ---------------------------------------- */
 .party-toggle.has-text-success {
   animation: party-pulse 1.6s ease-in-out infinite;
 }
@@ -78,18 +192,17 @@
 .party-rainbow {
   left: 0;
   right: 0;
-  height: 6px;
+  height: 10px;
   background: linear-gradient(
     90deg,
-    #ff6b6b,
-    #ffd93d,
-    #6bcb77,
-    #4d96ff,
-    #c780ff,
-    #ff6b6b
+    var(--party-1),
+    var(--party-2),
+    var(--party-3),
+    var(--party-4),
+    var(--party-1)
   );
   background-size: 300% 100%;
-  animation: party-rainbow 8s linear infinite;
+  animation: party-rainbow 3s linear infinite;
   z-index: 5;
   pointer-events: none;
 }
@@ -107,13 +220,108 @@
   }
 }
 
+/* --- Hue veil + disco flash ---------------------------------------------- */
+/* backdrop-filter on a fixed overlay, NOT filter on html/body: a filtered
+   ancestor becomes the containing block for position:fixed and would break the
+   navbar, the bottom bar and every modal. */
+.party-hue-veil {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  animation: party-hue 12s linear infinite;
+}
+@keyframes party-hue {
+  from {
+    backdrop-filter: hue-rotate(0deg);
+  }
+  to {
+    backdrop-filter: hue-rotate(360deg);
+  }
+}
+.party-hue-veil.is-flashing {
+  animation:
+    party-hue 12s linear infinite,
+    party-flash 420ms ease-out;
+}
+@keyframes party-flash {
+  0% {
+    background: color-mix(in srgb, var(--party-2) 55%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* --- Marquee ------------------------------------------------------------- */
+.party-marquee {
+  position: relative;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--party-1);
+  color: var(--bulma-text-strong, #fff);
+  font-weight: 700;
+  font-size: 0.85rem;
+  padding: 0.15rem 0;
+  z-index: 5;
+}
+.party-marquee__track {
+  display: inline-block;
+  padding-left: 100%;
+  animation: party-marquee 12s linear infinite;
+}
+@keyframes party-marquee {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* --- Screen shake -------------------------------------------------------- */
+.party-shake {
+  animation: party-shake 300ms ease-in-out;
+}
+@keyframes party-shake {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-4px, 2px);
+  }
+  40% {
+    transform: translate(4px, -2px);
+  }
+  60% {
+    transform: translate(-3px, -1px);
+  }
+  80% {
+    transform: translate(3px, 1px);
+  }
+}
+
+/* --- Reduced motion: kill every moving part ------------------------------ */
+/* Party stays switchable and keeps its colours and silly font — it just holds
+   still. JS-spawned effects are guarded separately via prefersReducedMotion(). */
 @media (prefers-reduced-motion: reduce) {
   .balloon-stage,
+  .emoji-stage,
+  .party-sparkle,
   .party-rainbow,
-  .party-toggle.has-text-success {
+  .party-toggle.has-text-success,
+  .party-hue-veil,
+  .party-marquee__track,
+  .party-shake,
+  .party-bounce,
+  html.party-on .sound-button,
+  html.party-on .sound-label {
     animation: none !important;
   }
-  .balloon-stage {
+  .balloon-stage,
+  .emoji-stage,
+  .party-hue-veil {
     display: none;
+  }
+  html.party-on .sound-button:hover {
+    translate: none;
   }
 }

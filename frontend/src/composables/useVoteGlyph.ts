@@ -3,6 +3,7 @@
 // needed (mirrors the spirit of useFloatingTyper / useBalloons).
 
 import type { VoteDirection } from "@/stores/votes";
+import { prefersReducedMotion } from "./useReducedMotion";
 
 export function floatVote(direction: VoteDirection, username: string): void {
   if (typeof document === "undefined") return;
@@ -23,7 +24,7 @@ export function floatVote(direction: VoteDirection, username: string): void {
   } satisfies Partial<CSSStyleDeclaration>);
   document.body.appendChild(el);
 
-  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const reduce = prefersReducedMotion();
   const anim = el.animate(
     [
       { transform: "translateY(0) scale(0.9)", opacity: 0 },

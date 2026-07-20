@@ -91,6 +91,7 @@ import { useUserStore } from "@/stores/user";
 import { useThemeStore } from "@/stores/theme";
 import { usePartyStore } from "@/stores/party";
 import { useHotkeysStore } from "@/stores/hotkeys";
+import { celebrate } from "@/composables/useConfetti";
 import type { SoundOut } from "@/api";
 
 const props = defineProps<{ sound: SoundOut }>();
@@ -102,9 +103,13 @@ const hotkeys = useHotkeysStore();
 const bouncing = ref(false);
 let bounceTimer: number | null = null;
 
+// Deterministic per-sound tilt and animation phase. The phase staggers the
+// seesaw so the grid ripples; party.css consumes both as custom properties and
+// owns the actual rotation (see the rotate:/transform:/translate: split there).
 const tiltDeg = ((props.sound.id * 37) % 5) - 2;
+const phaseS = ((props.sound.id * 53) % 20) / 10;
 const partyStyle = computed(() =>
-  party.active ? `--tilt: ${tiltDeg}deg; transform: rotate(${tiltDeg}deg);` : "",
+  party.active ? `--tilt: ${tiltDeg}deg; --phase: ${phaseS}s;` : "",
 );
 const editOpen = ref(false);
 const deleteOpen = ref(false);
@@ -130,6 +135,7 @@ function onPlay(): void {
   }
   void sounds.play(props.sound.id);
   if (party.active) {
+    celebrate();
     bouncing.value = false;
     if (bounceTimer !== null) window.clearTimeout(bounceTimer);
     void requestAnimationFrame(() => {
