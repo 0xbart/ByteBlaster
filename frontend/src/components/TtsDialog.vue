@@ -31,7 +31,11 @@
               </optgroup>
             </b-select>
           </b-field>
-          <p class="has-text-grey is-size-7">
+          <p v-if="mutedOut" class="has-text-danger is-size-7">
+            Sounds are globally muted{{ globalMute.by ? ` by ${globalMute.by}` : "" }}.
+            Speaking is disabled until the mute is lifted.
+          </p>
+          <p v-else class="has-text-grey is-size-7">
             Everyone hears it once. Save it to the board if you want to keep it.
           </p>
           <p v-if="tts.error" class="has-text-danger mt-2">{{ tts.error }}</p>
@@ -88,6 +92,8 @@
 import { computed, onMounted, ref, watch } from "vue";
 import UploadDialog from "./UploadDialog.vue";
 import { useTtsStore } from "@/stores/tts";
+import { useGlobalMuteStore } from "@/stores/globalMute";
+import { useUserStore } from "@/stores/user";
 import { useEscapeClose } from "@/composables/useEscapeClose";
 import { useAudioPlayer } from "@/composables/useAudioPlayer";
 
@@ -95,13 +101,23 @@ const emit = defineEmits<(e: "close") => void>();
 useEscapeClose(() => emit("close"));
 
 const tts = useTtsStore();
+const globalMute = useGlobalMuteStore();
+const user = useUserStore();
 const audio = useAudioPlayer();
 const text = ref("");
 const voice = ref<string | null>(null);
 const saveDialog = ref(false);
 
+// The backend rejects speech under a global mute (423) for everyone but the
+// superadmin; mirror that here so the button matches what the server allows.
+const mutedOut = computed(() => globalMute.active && !user.isSuperadmin);
+
 const canSpeak = computed(
-  () => tts.available && !tts.loading && text.value.trim().length > 0,
+  () =>
+    tts.available &&
+    !tts.loading &&
+    !mutedOut.value &&
+    text.value.trim().length > 0,
 );
 
 // The board shows display names, so keep the suggestion short.

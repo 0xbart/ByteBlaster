@@ -21,7 +21,7 @@ from ..config import Settings
 from ..deps import ActiveUser, CurrentUser, SettingsDep
 from ..models import User
 from ..schemas import TtsSpeakIn, TtsSpeakOut, TtsVoiceOut, TtsVoicesOut, WsTtsEvent
-from ..services import ratelimit, storage, tts
+from ..services import global_mute, ratelimit, storage, tts
 from ..ws.manager import manager
 
 router = APIRouter(prefix="/tts", tags=["tts"])
@@ -84,6 +84,14 @@ async def tts_speak(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Text-to-speech is disabled.",
+        )
+
+    # Same rule as POST /sounds/{id}/play: a global mute silences the board for
+    # everyone but the superadmin, so speech must not slip past it either.
+    if global_mute.state().active and not user.is_superadmin:
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Sounds are globally muted.",
         )
 
     text = body.text.strip()

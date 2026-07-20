@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ./scripts/fetch-voices.sh                          # the default set below
-#   ./scripts/fetch-voices.sh de_DE-thorsten-low       # add a language
+#   ./scripts/fetch-voices.sh fr_FR-siwis-low          # add a language
 #   ./scripts/fetch-voices.sh nl_BE-nathalie-medium    # try another Dutch voice
 #
 # No account, token or huggingface-cli needed — the repo is public. Adding a
@@ -26,6 +26,7 @@ DEFAULT_VOICES=(
   nl_BE-nathalie-x_low
   en_US-lessac-low
   en_GB-alan-low
+  de_DE-thorsten-low
 )
 
 VOICES=("$@")

@@ -75,6 +75,13 @@ npm run dev                  # http://localhost:5173 (proxy /api and /ws → :80
 | `AI_MODEL`           | unset                                            | DSPy model name (for example `openai/my-model`)      |
 | `AI_ENDPOINT`        | unset                                            | HTTPS OpenAI-compatible API base URL                 |
 | `AI_ACCESS_TOKEN`    | unset                                            | Access token for the configured AI endpoint          |
+| `TTS_ENABLED`        | `true`                                           | Master switch for text-to-speech                     |
+| `TTS_VOICES_DIR`     | `/data/voices`                                   | Directory scanned for Piper `.onnx` voices           |
+| `TTS_DEFAULT_VOICE`  | `nl_NL-mls_7432-low`                             | Voice used when the client sends none                |
+| `TTS_MAX_CHARS`      | `300`                                            | Max characters per speak request                     |
+| `TTS_TIMEOUT_SECONDS`| `60`                                             | Synthesis timeout before a 504                       |
+| `RATE_LIMIT_TTS`     | `3`                                              | Speak requests per window (superadmin exempt)        |
+| `RATE_LIMIT_TTS_WINDOW_SECONDS` | `60`                                  | Length of that window                                |
 
 **Important**: when the backend sits behind a reverse proxy (nginx, traefik),
 `TRUSTED_PROXIES` must contain the proxy's subnet — otherwise every user shows
@@ -88,6 +95,30 @@ not CSV. Example: `'["172.16.0.0/12","10.0.0.0/8"]'`.
 Setting all three `AI_*` values enables AI-evaluated badges. The endpoint must
 expose an OpenAI-compatible chat-completions API over HTTPS. Set `AI_ENABLED=false`
 to turn the AI badges off without removing the model configuration.
+
+## Text-to-speech (offline, Piper)
+
+Speech is generated on the server by [Piper](https://github.com/rhasspy/piper)
+(MIT) — no cloud API, no account, no text leaves the machine. Voices are not in
+git (~60 MB each); fetch them onto the host first:
+
+```bash
+./scripts/fetch-voices.sh                       # Dutch, English and German set
+./scripts/fetch-voices.sh fr_FR-siwis-low       # add a language
+```
+
+The `voices/` directory is bind-mounted read-only on `/data/voices`. Adding a
+language needs **no code change**: the backend scans the directory and reads the
+language name from each voice's `.onnx.json` sidecar. With no voices present the
+feature degrades silently (the dialog says so) instead of failing.
+
+A global mute blocks speech for everyone but the superadmin, same as normal
+playback.
+
+Voice licences: each voice has a `MODEL_CARD` next to it in the
+[`rhasspy/piper-voices`](https://huggingface.co/rhasspy/piper-voices) repo. The
+starter-set voices are CC BY 4.0 or similar — check the card before using a
+voice commercially, since a few carry a non-commercial clause.
 
 ## WebSocket protocol (`/ws`)
 
@@ -104,6 +135,10 @@ No subprotocol; no client messages expected. The server emits JSON events:
 { "type": "tag_renamed",   "id": 3, "old_name": "fun", "new_name": "funny" }
 { "type": "category_renamed", "id": 1, "new_name": "FX" }
 { "type": "presence",      "users": [ /* PresenceUser[] */ ] }
+
+{ "type": "tts", "sound_url": "/api/tts/preview/AbC123....mp3", "text": "Coffee is ready",
+  "voice": "nl_NL-mls_7432-low", "by": "Alice", "by_user_id": 3,
+  "at": "2026-05-15T10:11:12Z" }
 ```
 
 WebSocket auth uses the same IP mechanism as REST. Unknown IPs are closed
