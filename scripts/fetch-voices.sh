@@ -27,6 +27,13 @@ DEFAULT_VOICES=(
   en_US-lessac-low
   en_GB-alan-low
   de_DE-thorsten-low
+  # Two medium voices per language for Dutch and English — bigger and slower
+  # than the low ones above, but noticeably less tinny. Kept to two flavours
+  # each so the dialog stays short and the download stays reasonable.
+  nl_NL-mls-medium
+  nl_BE-nathalie-medium
+  en_US-lessac-medium
+  en_GB-alan-medium
 )
 
 VOICES=("$@")

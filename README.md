@@ -104,6 +104,8 @@ git (~60 MB each); fetch them onto the host first:
 
 ```bash
 ./scripts/fetch-voices.sh                       # Dutch, English and German set
+                                                # (low, plus two medium voices
+                                                #  each for Dutch and English)
 ./scripts/fetch-voices.sh fr_FR-siwis-low       # add a language
 ```
 
