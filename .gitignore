@@ -81,6 +81,7 @@ data/
 # backend; the user drops <Category>/<name>.mp3 folders here. Ignore the audio
 # but keep the folder + docs tracked so the mount target exists.
 sounds/*
+voices/
 !sounds/.gitkeep
 !sounds/README.md
 # Sample / scratch audio at repo root (real uploads live in the Docker

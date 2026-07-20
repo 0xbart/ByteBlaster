@@ -47,6 +47,26 @@ class Settings(BaseSettings):
     ai_endpoint: HttpUrl | None = None
     ai_access_token: SecretStr | None = None
 
+    # Offline text-to-speech (Piper). Voices are .onnx/.onnx.json pairs dropped
+    # into tts_voices_dir; adding a language needs no code change.
+    tts_enabled: bool = True
+    tts_voices_dir: Path = Path("/data/voices")
+    # Preferred voice id (file stem). Falls back to the first scanned voice.
+    tts_default_voice: str = "nl_NL-mls_7432-low"
+    tts_max_chars: int = 300
+    tts_timeout_seconds: float = 60.0
+    rate_limit_tts: int = 3
+    rate_limit_tts_window_seconds: int = 60
+
+    @property
+    def tts_available(self) -> bool:
+        if not self.tts_enabled:
+            return False
+        try:
+            return any(self.tts_voices_dir.glob("*.onnx"))
+        except OSError:
+            return False
+
     @property
     def ai_badges_enabled(self) -> bool:
         token = self.ai_access_token.get_secret_value() if self.ai_access_token else ""

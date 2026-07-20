@@ -34,3 +34,6 @@ export type BadgeProgressOut = components["schemas"]["BadgeProgressOut"];
 export type MeBadgesOut = components["schemas"]["MeBadgesOut"];
 export type EventSoundOut = components["schemas"]["EventSoundOut"];
 export type UserMuteOut = components["schemas"]["UserMuteOut"];
+export type TtsVoiceOut = components["schemas"]["TtsVoiceOut"];
+export type TtsVoicesOut = components["schemas"]["TtsVoicesOut"];
+export type TtsSpeakOut = components["schemas"]["TtsSpeakOut"];

@@ -38,6 +38,7 @@ type WsEvent =
   | { type: "theme_set"; mode: ThemeMode; skin: Skin; by: string }
   | { type: "badge_earned"; user_id: number; username: string; badge_key: string; badge_name: string; tier: number; icon: string; secret: boolean; at: string }
   | { type: "event_sound"; event_type: string; sound_url: string; actor_user_id: number | null; at: string }
+  | { type: "tts"; sound_url: string; text: string; voice: string; by: string; by_user_id: number; at: string }
   | { type: "personal_mutes"; mutes: UserMuteOut[] };
 
 function wsUrl(): string {
@@ -105,6 +106,14 @@ export function useWebSocket() {
         if (ev.actor_user_id !== null && personalMutes.isMuted(ev.actor_user_id)) break;
         audio.play(ev.sound_url);
         break;
+      case "tts": {
+        // One-shot generated speech. Same mute rule as "play": a personal mute
+        // silences the audio but the feed line still shows what was said.
+        const muted = personalMutes.isMuted(ev.by_user_id);
+        if (!muted) audio.play(ev.sound_url);
+        history.prependTts(ev.by, ev.text, muted);
+        break;
+      }
       case "personal_mutes":
         personalMutes.setMutes(ev.mutes);
         break;

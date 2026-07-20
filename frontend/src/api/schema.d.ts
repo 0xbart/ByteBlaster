@@ -722,6 +722,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tts/voices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tts Voices */
+        get: operations["tts_voices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tts/speak": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tts Speak */
+        post: operations["tts_speak"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tts/preview/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tts Preview */
+        get: operations["tts_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -1124,6 +1175,42 @@ export interface components {
         TagPatchIn: {
             /** Name */
             name: string;
+        };
+        /** TtsSpeakIn */
+        TtsSpeakIn: {
+            /** Text */
+            text: string;
+            /** Voice */
+            voice?: string | null;
+        };
+        /** TtsSpeakOut */
+        TtsSpeakOut: {
+            /** Preview Url */
+            preview_url: string;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Voice */
+            voice: string;
+        };
+        /** TtsVoiceOut */
+        TtsVoiceOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Language Code */
+            language_code: string;
+            /** Language Name */
+            language_name: string;
+        };
+        /** TtsVoicesOut */
+        TtsVoicesOut: {
+            /** Voices */
+            voices: components["schemas"]["TtsVoiceOut"][];
+            /** Default Voice */
+            default_voice: string | null;
+            /** Max Chars */
+            max_chars: number;
         };
         /** UserBadgeOut */
         UserBadgeOut: {
@@ -2666,6 +2753,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventSoundOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tts_voices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TtsVoicesOut"];
+                };
+            };
+        };
+    };
+    tts_speak: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TtsSpeakIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TtsSpeakOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tts_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

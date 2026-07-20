@@ -16,6 +16,7 @@ from ..schemas import SoundOut, SoundPatchIn, WsSoundAddedEvent, WsSoundRemovedE
 from ..services import storage
 from ..services.download import derive_filename_from_url, download_url
 from .explore import MAX_YT_DIRECT_DURATION_S
+from .tts import PREVIEW_SUBDIR as TTS_PREVIEW_SUBDIR
 from ..services.tags import get_or_create_tags
 from ..ws.manager import manager
 
@@ -27,9 +28,21 @@ router = APIRouter(prefix="/sounds", tags=["sounds"])
 _YT_PREVIEW_RE = re.compile(r"^/api/explore/youtube/preview/([A-Za-z0-9_\-]{8,40}\.mp3)$")
 _YT_PREVIEW_SUBDIR = "_yt_previews"
 _LOCAL_FILE_RE = re.compile(r"^/api/explore/local/file\?rel=(.+)$")
+# Same deal for generated speech previews (see routers/tts.py). No duration cap:
+# the text length limit already bounds it.
+_TTS_PREVIEW_RE = re.compile(r"^/api/tts/preview/([A-Za-z0-9_\-]{8,40}\.mp3)$")
 
 
 async def _ingest_url(url: str, settings: Settings) -> storage.StoredFile:
+    tts_match = _TTS_PREVIEW_RE.match(url)
+    if tts_match is not None:
+        preview = settings.storage_dir / TTS_PREVIEW_SUBDIR / tts_match.group(1)
+        if not preview.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail="Speech preview expired; generate it again first.",
+            )
+        return storage.store_local_copy(preview, settings)
     preview_match = _YT_PREVIEW_RE.match(url)
     if preview_match is not None:
         preview = settings.storage_dir / _YT_PREVIEW_SUBDIR / preview_match.group(1)

@@ -86,6 +86,22 @@
             <em class="play-name" :title="`earned ${badgeText(it)}`">earned {{ badgeText(it) }}</em>
             <span class="play-time has-text-grey is-size-7">{{ relativeTime(it.at) }}</span>
           </template>
+          <template v-else-if="it.kind === 'tts'">
+            <b-icon
+              :icon="it.muted ? 'volume-xmark' : 'comment-dots'"
+              pack="fas"
+              size="is-small"
+              class="play-icon"
+              :class="{ 'has-text-grey': it.muted }"
+            />
+            <strong
+              class="play-user"
+              :class="{ 'is-muted': it.muted }"
+              :title="it.muted ? `${it.username} (muted)` : it.username"
+            >{{ clipName(it.username) }}</strong>
+            <em class="play-name" :class="{ 'is-muted': it.muted }" :title="it.text">said “{{ it.text }}”</em>
+            <span class="play-time has-text-grey is-size-7">{{ relativeTime(it.at) }}</span>
+          </template>
           <template v-else>
             <b-icon icon="volume-high" pack="fas" size="is-small" class="play-icon" />
             <strong class="play-user" :title="it.username ?? 'auto'">{{ clipName(it.username) }}</strong>

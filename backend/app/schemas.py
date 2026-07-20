@@ -217,6 +217,33 @@ class YoutubeFetchOut(BaseModel):
     editor_only: bool
 
 
+class TtsVoiceOut(BaseModel):
+    id: str
+    name: str
+    language_code: str
+    language_name: str
+
+
+class TtsVoicesOut(BaseModel):
+    voices: list[TtsVoiceOut]
+    default_voice: str | None
+    # Server-side cap so the client can show a live counter without hardcoding it.
+    max_chars: int
+
+
+class TtsSpeakIn(BaseModel):
+    # No max_length here: the cap is env-configurable and enforced in the route
+    # against settings.tts_max_chars. This bound is only an abuse guard.
+    text: str = Field(min_length=1, max_length=5000)
+    voice: str | None = Field(default=None, max_length=120)
+
+
+class TtsSpeakOut(BaseModel):
+    preview_url: str
+    duration_ms: int | None
+    voice: str
+
+
 class EditorTrimIn(BaseModel):
     # Provide exactly one source; sound_id reads the file directly from
     # storage (avoids loopback auth round-trip), source_url fetches HTTP.
@@ -361,6 +388,20 @@ class WsEventSoundEvent(BaseModel):
     # None for events with no personal actor (badge_earned, user_banned/unbanned),
     # which are therefore never suppressed by a personal mute.
     actor_user_id: int | None = None
+    at: datetime
+
+
+class WsTtsEvent(BaseModel):
+    # One-shot generated speech: no Sound row, no play row, no vote popup. The
+    # preview file behind sound_url is temporary (TTL-cleaned) unless the author
+    # saves it to the board afterwards.
+    type: Literal["tts"] = "tts"
+    sound_url: str
+    text: str
+    voice: str
+    by: str
+    # Actor id: lets a client skip the audio if it has personally muted the speaker.
+    by_user_id: int
     at: datetime
 
 

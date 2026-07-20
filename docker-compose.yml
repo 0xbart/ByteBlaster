@@ -36,6 +36,12 @@ services:
       BYTEBLASTER_STORAGE_DIR: /data/sounds
       BYTEBLASTER_LOCAL_SOUNDS_DIR: /sounds
       BYTEBLASTER_MAX_UPLOAD_BYTES: "26214400"
+      # Offline TTS (Piper). Voices come from ./voices — run scripts/fetch-voices.sh
+      # once to populate it. Empty folder = feature stays dark, nothing breaks.
+      BYTEBLASTER_TTS_ENABLED: ${BYTEBLASTER_TTS_ENABLED:-true}
+      BYTEBLASTER_TTS_VOICES_DIR: /data/voices
+      BYTEBLASTER_TTS_DEFAULT_VOICE: ${BYTEBLASTER_TTS_DEFAULT_VOICE:-nl_NL-mls_7432-low}
+      BYTEBLASTER_TTS_MAX_CHARS: ${BYTEBLASTER_TTS_MAX_CHARS:-300}
       BYTEBLASTER_AI_ENABLED: ${BYTEBLASTER_AI_ENABLED:-true}
       BYTEBLASTER_AI_MODEL: ${BYTEBLASTER_AI_MODEL}
       BYTEBLASTER_AI_ENDPOINT: ${BYTEBLASTER_AI_ENDPOINT}
@@ -50,6 +56,7 @@ services:
     volumes:
       - sounddata:/data/sounds
       - ./sounds:/sounds:ro
+      - ./voices:/data/voices:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz').read()"]
       interval: 10s

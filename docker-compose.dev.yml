@@ -41,6 +41,10 @@ services:
       BYTEBLASTER_STORAGE_DIR: /data/sounds
       BYTEBLASTER_LOCAL_SOUNDS_DIR: /sounds
       BYTEBLASTER_MAX_UPLOAD_BYTES: "26214400"
+      BYTEBLASTER_TTS_ENABLED: ${BYTEBLASTER_TTS_ENABLED:-true}
+      BYTEBLASTER_TTS_VOICES_DIR: /data/voices
+      BYTEBLASTER_TTS_DEFAULT_VOICE: ${BYTEBLASTER_TTS_DEFAULT_VOICE:-nl_NL-mls_7432-low}
+      BYTEBLASTER_TTS_MAX_CHARS: ${BYTEBLASTER_TTS_MAX_CHARS:-300}
       BYTEBLASTER_AI_ENABLED: ${BYTEBLASTER_AI_ENABLED:-true}
       BYTEBLASTER_AI_MODEL: ${BYTEBLASTER_AI_MODEL}
       BYTEBLASTER_AI_ENDPOINT: ${BYTEBLASTER_AI_ENDPOINT}
@@ -53,12 +57,13 @@ services:
       - ./backend:/app
       - sounddata_dev:/data/sounds
       - ./sounds:/sounds:ro
+      - ./voices:/data/voices:ro
       - pip_cache:/root/.cache/pip
     command:
       - sh
       - -c
       - |
-        (command -v ffmpeg >/dev/null || (apt-get update -qq && apt-get install -y -qq ffmpeg)) && \
+        (command -v ffmpeg >/dev/null || (apt-get update -qq && apt-get install -y -qq ffmpeg espeak-ng-data)) && \
         pip install -e . && \
         alembic upgrade head && \
         uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app --proxy-headers --forwarded-allow-ips='*'

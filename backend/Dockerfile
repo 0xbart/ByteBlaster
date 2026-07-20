@@ -6,8 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# ffmpeg is required by yt-dlp's audio extractor (Explore → YouTube tab).
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+# ffmpeg: yt-dlp's audio extractor (Explore → YouTube) and the TTS wav→mp3 step.
+# espeak-ng-data: phonemisation data Piper needs at synthesis time.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg espeak-ng-data \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml ./

@@ -17,6 +17,9 @@
       <b-button type="is-primary" icon-left="upload" @click="showUpload = true">
         Upload sound
       </b-button>
+      <b-button type="is-link" icon-left="account-voice" @click="showTts = true">
+        TTS
+      </b-button>
     </div>
     <p class="search-hint has-text-grey is-size-7 mb-1">
       Tip: combine filters — <code>tag:fun</code>, <code>cat:FX</code>,
@@ -69,6 +72,7 @@
     </div>
 
     <UploadDialog v-if="showUpload" @close="showUpload = false" />
+    <TtsDialog v-if="showTts" @close="showTts = false" />
   </div>
 </template>
 
@@ -76,10 +80,12 @@
 import { computed, nextTick, onMounted, ref } from "vue";
 import SoundButton from "./SoundButton.vue";
 import UploadDialog from "./UploadDialog.vue";
+import TtsDialog from "./TtsDialog.vue";
 import { useSoundsStore } from "@/stores/sounds";
 
 const sounds = useSoundsStore();
 const showUpload = ref(false);
+const showTts = ref(false);
 const filter = ref("");
 const filterInput = ref<{ focus?: () => void } | null>(null);
 const collapsed = ref<Set<string>>(new Set());

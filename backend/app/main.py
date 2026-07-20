@@ -21,6 +21,7 @@ from .routers import (
     sounds,
     stats,
     tags,
+    tts,
     users,
 )
 from .db import SessionLocal
@@ -86,6 +87,7 @@ app.include_router(mutes.router, prefix="/api")
 app.include_router(editor.router, prefix="/api")
 app.include_router(badges.router, prefix="/api")
 app.include_router(event_sounds.router, prefix="/api")
+app.include_router(tts.router, prefix="/api")
 app.include_router(ws_router.router)
 
 

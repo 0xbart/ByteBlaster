@@ -18,7 +18,8 @@ export type FeedItem =
   | { kind: "mute_off"; key: string; username: string | null; at: string }
   | { kind: "ban_on"; key: string; username: string; by: string | null; at: string; durationMinutes: number | null }
   | { kind: "ban_off"; key: string; username: string; by: string | null; at: string }
-  | { kind: "badge_earned"; key: string; username: string; badgeName: string; tier: number; icon: string; at: string };
+  | { kind: "badge_earned"; key: string; username: string; badgeName: string; tier: number; icon: string; at: string }
+  | { kind: "tts"; key: string; username: string; text: string; at: string; muted: boolean };
 
 export const useHistoryStore = defineStore("history", () => {
   const items = ref<FeedItem[]>([]);
@@ -156,6 +157,20 @@ export const useHistoryStore = defineStore("history", () => {
     ].slice(0, MAX_ITEMS);
   }
 
+  function prependTts(username: string, text: string, muted: boolean): void {
+    items.value = [
+      {
+        kind: "tts" as const,
+        key: `tts-${username}-${Date.now()}`,
+        username,
+        text,
+        at: new Date().toISOString(),
+        muted,
+      },
+      ...items.value,
+    ].slice(0, MAX_ITEMS);
+  }
+
   function prependSoundAdded(username: string, soundName: string): void {
     prependSoundEvent("sound_added", username, soundName);
   }
@@ -179,5 +194,6 @@ export const useHistoryStore = defineStore("history", () => {
     prependMuteOff,
     prependBan,
     prependBadge,
+    prependTts,
   };
 });
