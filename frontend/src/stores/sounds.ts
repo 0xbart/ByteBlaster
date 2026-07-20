@@ -14,6 +14,26 @@ export const useSoundsStore = defineStore("sounds", () => {
     [...sounds.value].sort((a, b) => a.display_name.localeCompare(b.display_name))
   );
 
+  // Play counts are a separate concern from the sound list itself: they come
+  // from /stats/sounds and are only fetched where they matter (admin manager),
+  // so the main board load stays a single query.
+  const playCounts = ref<Map<number, number>>(new Map());
+  // A failed/pending stats fetch leaves every count at 0, which would make
+  // "never played" mean "everything". Callers that delete based on these
+  // counts MUST check this flag first.
+  const playCountsLoaded = ref(false);
+
+  async function fetchPlayCounts(): Promise<boolean> {
+    const { data } = await api.GET("/api/stats/sounds");
+    if (!data) {
+      playCountsLoaded.value = false;
+      return false;
+    }
+    playCounts.value = new Map(data.map((s) => [s.sound_id, s.play_count]));
+    playCountsLoaded.value = true;
+    return true;
+  }
+
   async function refresh(): Promise<void> {
     loading.value = true;
     const { data } = await api.GET("/api/sounds");
@@ -235,6 +255,9 @@ export const useSoundsStore = defineStore("sounds", () => {
   return {
     sounds,
     sortedByName,
+    playCounts,
+    playCountsLoaded,
+    fetchPlayCounts,
     loading,
     error,
     rateLimited,
