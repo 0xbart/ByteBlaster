@@ -6,6 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from ..config import Settings, get_settings
 from ..deps import ActiveUser, CurrentUser, DbSession
+from ..deps_rooms import get_room_membership
 from ..models import Play, Sound, User
 from ..schemas import PlayOut, WsPlayEvent
 from ..services import ratelimit
@@ -32,6 +33,7 @@ def _to_out(play: Play) -> PlayOut:
     return PlayOut(
         id=play.id,
         sound_id=play.sound_id,
+        room_id=play.room_id,
         sound_display_name=play.sound.display_name,
         played_by_user_id=play.played_by_user_id,
         played_by_username=play.user.username,
@@ -46,7 +48,7 @@ async def play_sound(
     session: DbSession,
     settings: Settings = Depends(get_settings),
 ) -> PlayOut:
-    from ..services import global_mute
+    from ..services import global_mute, room_mute
 
     if global_mute.state().active and not user.is_superadmin:
         raise HTTPException(
@@ -58,7 +60,23 @@ async def play_sound(
     if sound is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    play = Play(sound_id=sound_id, played_by_user_id=user.id)
+    # Defense-in-depth: the client only ever offers sounds from the active
+    # room, but the backend must not trust that. Superadmin bypasses.
+    if not user.is_superadmin:
+        membership = await get_room_membership(sound.room_id, user, session)
+        if membership is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not a member of this sound's room.",
+            )
+
+    if room_mute.state(sound.room_id).active and not user.is_superadmin:
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Sounds are muted in this room.",
+        )
+
+    play = Play(sound_id=sound_id, room_id=sound.room_id, played_by_user_id=user.id)
     session.add(play)
     await session.commit()
     await session.refresh(play, attribute_names=["sound", "user"])
@@ -69,17 +87,19 @@ async def play_sound(
     ).scalar_one()
 
     out = _to_out(play)
-    await manager.broadcast(
+    await manager.broadcast_to_room(
+        sound.room_id,
         WsPlayEvent(
             play_id=play.id,
             sound_id=sound.id,
+            room_id=sound.room_id,
             play_count=play_count,
             sound_url=f"/api/sounds/{sound.id}/file",
             display_name=sound.display_name,
             by=user.username,
             by_user_id=user.id,
             at=play.played_at,
-        )
+        ),
     )
     from ..services import votes
 
@@ -100,11 +120,15 @@ async def list_plays(
     _: CurrentUser,
     session: DbSession,
     limit: int = Query(50, ge=1, le=500),
+    room_id: list[int] | None = Query(None),
 ) -> list[PlayOut]:
-    result = await session.execute(
+    stmt = (
         select(Play)
         .options(selectinload(Play.sound), selectinload(Play.user))
         .order_by(Play.played_at.desc())
         .limit(limit)
     )
+    if room_id:
+        stmt = stmt.where(Play.room_id.in_(room_id))
+    result = await session.execute(stmt)
     return [_to_out(p) for p in result.scalars().all()]

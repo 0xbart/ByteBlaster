@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import Settings, get_settings
 from ..db import get_session
 from ..deps import ban_is_active, client_ip
-from ..models import Play, Sound, User
+from ..models import Play, RoomMembership, Sound, User
 from ..schemas import WsRateLimitEvent, WsSetThemeIn, WsThemeSetEvent, WsVoteIn
 from ..services import ratelimit, votes
 from .manager import WsClient, manager
@@ -41,6 +41,12 @@ async def ws_endpoint(
     from ..schemas import WsPersonalMutesEvent
     _mutes = WsPersonalMutesEvent(mutes=await _pm.list_for(session, user.id)).model_dump(mode="json")
 
+    # Same "before accept" rationale as the personal-mutes snapshot above.
+    _room_rows = await session.execute(
+        select(RoomMembership.room_id).where(RoomMembership.user_id == user.id)
+    )
+    _room_ids = frozenset(r[0] for r in _room_rows.all())
+
     await manager.connect(
         websocket,
         WsClient(
@@ -50,6 +56,7 @@ async def ws_endpoint(
             is_admin=user.is_admin,
             is_superadmin=user.is_superadmin,
             is_banned=user.is_banned,
+            room_ids=_room_ids,
         ),
     )
     # Send the current global-mute snapshot so a freshly opened tab
@@ -122,18 +129,21 @@ async def ws_endpoint(
                         user.id, WsRateLimitEvent(scope="vote", retry_in=retry_in)
                     )
                     continue
+                play_row = (
+                    await session.execute(
+                        select(Sound.uploaded_by_user_id, Play.room_id)
+                        .join(Play, Play.sound_id == Sound.id)
+                        .where(Play.id == vote.play_id)
+                    )
+                ).first()
+                if play_row is None:
+                    continue
+                owner_id, play_room_id = play_row
                 event = await votes.record_vote(
-                    vote.play_id, user.id, user.username, vote.direction
+                    vote.play_id, play_room_id, user.id, user.username, vote.direction
                 )
                 if event is not None:
-                    await manager.broadcast(event)
-                    owner_id = (
-                        await session.execute(
-                            select(Sound.uploaded_by_user_id)
-                            .join(Play, Play.sound_id == Sound.id)
-                            .where(Play.id == vote.play_id)
-                        )
-                    ).scalar_one_or_none()
+                    await manager.broadcast_to_room(play_room_id, event)
                     from ..services import badges
 
                     await badges.on_vote(session, user, owner_id or 0, vote.direction)

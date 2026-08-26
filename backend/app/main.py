@@ -18,6 +18,7 @@ from .routers import (
     me,
     mutes,
     plays,
+    rooms,
     sounds,
     stats,
     tags,
@@ -78,6 +79,7 @@ app.include_router(me.router, prefix="/api")
 app.include_router(sounds.router, prefix="/api")
 app.include_router(plays.router, prefix="/api")
 app.include_router(categories.router, prefix="/api")
+app.include_router(rooms.router, prefix="/api")
 app.include_router(tags.router, prefix="/api")
 app.include_router(users.router, prefix="/api")
 app.include_router(stats.router, prefix="/api")

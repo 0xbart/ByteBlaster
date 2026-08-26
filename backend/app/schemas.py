@@ -70,10 +70,42 @@ class UserMuteOut(BaseModel):
     expires_at: datetime
 
 
+class RoomOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    is_default: bool
+    member_count: int = 0
+
+
+class RoomIn(BaseModel):
+    name: str = Field(min_length=1, max_length=20)
+
+
+class RoomMembershipOut(BaseModel):
+    room_id: int
+    room_name: str
+    role: str
+    is_active: bool
+
+
+class RoomRoleSetIn(BaseModel):
+    role: Literal["member", "admin", "mutemaster", "kickmaster"]
+
+
+class RoomMemberOut(BaseModel):
+    user_id: int
+    username: str
+    role: str
+    joined_at: datetime
+
+
 class CategoryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    room_id: int
     name: str
     created_at: datetime
     sound_count: int = 0
@@ -87,6 +119,7 @@ class TagOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    room_id: int
     name: str
     created_at: datetime
     sound_count: int = 0
@@ -96,6 +129,7 @@ class SoundOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    room_id: int
     display_name: str
     mime_type: str
     size_bytes: int
@@ -261,6 +295,7 @@ class PlayOut(BaseModel):
 
     id: int
     sound_id: int
+    room_id: int
     sound_display_name: str
     played_by_user_id: int
     played_by_username: str
@@ -368,6 +403,7 @@ class WsPlayEvent(BaseModel):
     type: Literal["play"] = "play"
     play_id: int
     sound_id: int
+    room_id: int
     play_count: int
     sound_url: str
     display_name: str
@@ -396,6 +432,7 @@ class WsTtsEvent(BaseModel):
     # preview file behind sound_url is temporary (TTL-cleaned) unless the author
     # saves it to the board afterwards.
     type: Literal["tts"] = "tts"
+    room_id: int
     sound_url: str
     text: str
     voice: str
@@ -421,6 +458,7 @@ class VoteVoter(BaseModel):
 class WsVoteEvent(BaseModel):
     type: Literal["vote"] = "vote"
     play_id: int
+    room_id: int
     by: str  # who just voted (drives the floating glyph)
     direction: Literal["up", "down"]
     up: int
@@ -444,18 +482,21 @@ class WsSoundUpdatedEvent(BaseModel):
 class WsSoundRemovedEvent(BaseModel):
     type: Literal["sound_removed"] = "sound_removed"
     sound_id: int
+    room_id: int
     display_name: str
     by: str
 
 
 class WsTagRemovedEvent(BaseModel):
     type: Literal["tag_removed"] = "tag_removed"
+    room_id: int
     name: str
 
 
 class WsTagRenamedEvent(BaseModel):
     type: Literal["tag_renamed"] = "tag_renamed"
     id: int
+    room_id: int
     old_name: str
     new_name: str
 
@@ -463,6 +504,7 @@ class WsTagRenamedEvent(BaseModel):
 class WsCategoryRenamedEvent(BaseModel):
     type: Literal["category_renamed"] = "category_renamed"
     id: int
+    room_id: int
     new_name: str
 
 
@@ -522,6 +564,47 @@ class WsGlobalMuteEvent(BaseModel):
 class WsStopAllEvent(BaseModel):
     type: Literal["stop_all"] = "stop_all"
     by: str
+
+
+class WsRoomMuteEvent(BaseModel):
+    """Room-scoped analogue of WsGlobalMuteEvent. Global mute always overrides
+    this; a room-muted room whose global mute is also active stays silent
+    regardless of this event's `active` value."""
+
+    type: Literal["room_mute"] = "room_mute"
+    room_id: int
+    active: bool
+    by: str | None = None
+    at: datetime | None = None
+    expires_at: datetime | None = None
+
+
+class WsRoomKickedEvent(BaseModel):
+    """Targeted (send_to_user) — tells the kicked user's own client to drop
+    the room from its list and fall back to General if it was active."""
+
+    type: Literal["room_kicked"] = "room_kicked"
+    room_id: int
+    room_name: str
+    by: str
+    cooldown_seconds: int
+
+
+class WsRoomMemberJoinedEvent(BaseModel):
+    type: Literal["room_member_joined"] = "room_member_joined"
+    room_id: int
+    user_id: int
+    username: str
+
+
+class WsRoomMemberLeftEvent(BaseModel):
+    """Broadcast to the room's remaining members on a normal leave OR a kick
+    (kick additionally sends WsRoomKickedEvent to the target directly)."""
+
+    type: Literal["room_member_left"] = "room_member_left"
+    room_id: int
+    user_id: int
+    username: str
 
 
 class WsRateLimitEvent(BaseModel):

@@ -17,29 +17,34 @@ import { useVotesStore, type VoteVoter } from "@/stores/votes";
 import { useBanStore } from "@/stores/ban";
 import { useUserStore } from "@/stores/user";
 import { useBadgesStore } from "@/stores/badges";
+import { useRoomsStore } from "@/stores/rooms";
 import { floatVote } from "./useVoteGlyph";
 import { useAudioPlayer } from "./useAudioPlayer";
 import type { PlayOut, SoundOut, UserMuteOut } from "@/api";
 
 type WsEvent =
-  | { type: "play"; play_id: number; sound_id: number; play_count: number; sound_url: string; display_name: string; by: string; by_user_id: number; at: string }
-  | { type: "vote"; play_id: number; by: string; direction: "up" | "down"; up: number; down: number; voters: VoteVoter[]; at: string }
+  | { type: "play"; play_id: number; sound_id: number; room_id: number; play_count: number; sound_url: string; display_name: string; by: string; by_user_id: number; at: string }
+  | { type: "vote"; play_id: number; room_id: number; by: string; direction: "up" | "down"; up: number; down: number; voters: VoteVoter[]; at: string }
   | { type: "sound_added"; sound: SoundOut; by: string }
   | { type: "sound_updated"; sound: SoundOut; by: string }
-  | { type: "sound_removed"; sound_id: number; display_name: string; by: string }
-  | { type: "tag_removed"; name: string }
-  | { type: "tag_renamed"; id: number; old_name: string; new_name: string }
-  | { type: "category_renamed"; id: number; new_name: string }
+  | { type: "sound_removed"; sound_id: number; room_id: number; display_name: string; by: string }
+  | { type: "tag_removed"; room_id: number; name: string }
+  | { type: "tag_renamed"; id: number; room_id: number; old_name: string; new_name: string }
+  | { type: "category_renamed"; id: number; room_id: number; new_name: string }
   | { type: "presence"; users: PresenceUser[] }
   | { type: "global_mute"; active: boolean; by: string | null; at: string | null; expires_at: string | null }
+  | { type: "room_mute"; room_id: number; active: boolean; by: string | null; at: string | null; expires_at: string | null }
   | { type: "stop_all"; by: string }
   | { type: "rate_limit"; scope: string; retry_in: number }
   | { type: "banned"; user_id: number; username: string; active: boolean; expires_at: string | null; duration_minutes: number | null; by: string | null }
   | { type: "theme_set"; mode: ThemeMode; skin: Skin; by: string }
   | { type: "badge_earned"; user_id: number; username: string; badge_key: string; badge_name: string; tier: number; icon: string; secret: boolean; at: string }
   | { type: "event_sound"; event_type: string; sound_url: string; actor_user_id: number | null; at: string }
-  | { type: "tts"; sound_url: string; text: string; voice: string; by: string; by_user_id: number; at: string }
-  | { type: "personal_mutes"; mutes: UserMuteOut[] };
+  | { type: "tts"; room_id: number; sound_url: string; text: string; voice: string; by: string; by_user_id: number; at: string }
+  | { type: "personal_mutes"; mutes: UserMuteOut[] }
+  | { type: "room_kicked"; room_id: number; room_name: string; by: string; cooldown_seconds: number }
+  | { type: "room_member_joined"; room_id: number; user_id: number; username: string }
+  | { type: "room_member_left"; room_id: number; user_id: number; username: string };
 
 function wsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -64,6 +69,7 @@ export function useWebSocket() {
   const userStore = useUserStore();
   const badges = useBadgesStore();
   const audio = useAudioPlayer();
+  const rooms = useRoomsStore();
 
   const connected = ref(false);
   let socket: WebSocket | null = null;
@@ -80,21 +86,28 @@ export function useWebSocket() {
       case "play": {
         // A personal mute suppresses the audio only — the play still enters the
         // feed (flagged `muted` so the panel can mark it) so the muted user's
-        // activity stays visible.
+        // activity stays visible. The WS layer only delivers this event to
+        // sockets whose user has joined ev.room_id, so no membership check is
+        // needed here — only "is this my currently-displayed room" for the
+        // board-grid vs. feed-only distinction (subscribed rooms are heard but
+        // don't touch the visible board).
         const muted = personalMutes.isMuted(ev.by_user_id);
-        if (!muted) audio.play(ev.sound_url);
+        if (!muted) audio.play(ev.sound_url, ev.room_id);
         // The full PlayOut isn't sent over WS to keep payload small; build a
         // shim entry for the history panel. The next /plays refresh re-syncs.
         history.prependPlay({
           id: ev.play_id,
           sound_id: ev.sound_id,
+          room_id: ev.room_id,
           sound_display_name: ev.display_name,
           played_by_user_id: ev.by_user_id,
           played_by_username: ev.by,
           played_at: ev.at,
         } satisfies PlayOut, muted);
-        stats.bump(ev.sound_id, ev.display_name, ev.by);
-        votes.openPopup(ev.play_id, ev.display_name, ev.by, ev.play_count);
+        if (ev.room_id === rooms.activeRoomId) {
+          stats.bump(ev.sound_id, ev.display_name, ev.by);
+          votes.openPopup(ev.play_id, ev.display_name, ev.by, ev.play_count);
+        }
         if (party.active) celebrate();
         break;
       }
@@ -102,7 +115,8 @@ export function useWebSocket() {
         // Configurable system-event sound: just play it. No history/vote/stats
         // (unlike "play"). Local mute/volume is respected by the audio player.
         // Events with an actor (user_online/user_offline) are skipped when that
-        // actor is personally muted; actor-less events always play.
+        // actor is personally muted; actor-less events always play. Global —
+        // not room-scoped.
         if (ev.actor_user_id !== null && personalMutes.isMuted(ev.actor_user_id)) break;
         audio.play(ev.sound_url);
         break;
@@ -110,8 +124,8 @@ export function useWebSocket() {
         // One-shot generated speech. Same mute rule as "play": a personal mute
         // silences the audio but the feed line still shows what was said.
         const muted = personalMutes.isMuted(ev.by_user_id);
-        if (!muted) audio.play(ev.sound_url);
-        history.prependTts(ev.by, ev.text, muted);
+        if (!muted) audio.play(ev.sound_url, ev.room_id);
+        history.prependTts(ev.room_id, ev.by, ev.text, muted);
         break;
       }
       case "personal_mutes":
@@ -122,29 +136,68 @@ export function useWebSocket() {
         floatVote(ev.direction, ev.by);
         break;
       case "sound_added":
-        sounds.upsert(ev.sound);
-        history.prependSoundAdded(ev.by, ev.sound.display_name);
+        if (ev.sound.room_id === rooms.activeRoomId) sounds.upsert(ev.sound);
+        history.prependSoundAdded(ev.sound.room_id, ev.by, ev.sound.display_name);
         break;
       case "sound_updated":
-        sounds.upsert(ev.sound);
-        history.prependSoundUpdated(ev.by, ev.sound.display_name);
+        if (ev.sound.room_id === rooms.activeRoomId) sounds.upsert(ev.sound);
+        history.prependSoundUpdated(ev.sound.room_id, ev.by, ev.sound.display_name);
         break;
       case "sound_removed":
-        sounds.removeLocal(ev.sound_id);
-        stats.removeSound(ev.sound_id);
-        history.prependSoundRemoved(ev.by, ev.display_name);
+        if (ev.room_id === rooms.activeRoomId) {
+          sounds.removeLocal(ev.sound_id);
+          stats.removeSound(ev.sound_id);
+        }
+        history.prependSoundRemoved(ev.room_id, ev.by, ev.display_name);
         break;
       case "tag_removed":
-        sounds.stripTag(ev.name);
-        tags.removeLocal(ev.name);
+        if (ev.room_id === rooms.activeRoomId) {
+          sounds.stripTag(ev.name);
+          tags.removeLocal(ev.name);
+        }
         break;
       case "tag_renamed":
-        sounds.renameTagLocal(ev.old_name, ev.new_name);
-        tags.applyRename(ev.id, ev.old_name, ev.new_name);
+        if (ev.room_id === rooms.activeRoomId) {
+          sounds.renameTagLocal(ev.old_name, ev.new_name);
+          tags.applyRename(ev.id, ev.old_name, ev.new_name);
+        }
         break;
       case "category_renamed":
-        sounds.renameCategoryLocal(ev.id, ev.new_name);
-        categories.applyRename(ev.id, ev.new_name);
+        if (ev.room_id === rooms.activeRoomId) {
+          sounds.renameCategoryLocal(ev.id, ev.new_name);
+          categories.applyRename(ev.id, ev.new_name);
+        }
+        break;
+      case "room_mute": {
+        const wasActive = rooms.isRoomMuted(ev.room_id);
+        rooms.applyRoomMuteEvent(ev);
+        if (ev.active) {
+          audio.stopAll(ev.room_id);
+          if (!wasActive) history.prependRoomMuteOn(ev.room_id, ev.by ?? "someone");
+        } else if (wasActive) {
+          history.prependRoomMuteOff(ev.room_id, ev.by);
+        }
+        break;
+      }
+      case "room_member_joined":
+        void rooms.refreshMine();
+        if (ev.user_id !== userStore.me?.id) history.prependRoomJoined(ev.room_id, ev.username);
+        break;
+      case "room_member_left":
+        void rooms.refreshMine();
+        if (ev.user_id !== userStore.me?.id) history.prependRoomLeft(ev.room_id, ev.username);
+        break;
+      case "room_kicked":
+        // Targeted at us: refresh membership (server already fell back our
+        // active room to General) and repopulate the board.
+        void rooms.refreshMine().then(() => {
+          void sounds.refresh();
+          void categories.refresh();
+          void tags.refresh();
+        });
+        sounds.flashRateLimited(
+          `You were kicked from ${ev.room_name} by ${ev.by}. You can rejoin in ${ev.cooldown_seconds}s.`,
+        );
         break;
       case "stop_all":
         audio.stopAll();

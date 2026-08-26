@@ -140,4 +140,15 @@ async def claim_username(
             detail="Username or IP already claimed (race).",
         ) from None
     await session.refresh(new_user)
+
+    # Every user always belongs to General — bootstrap that membership here
+    # rather than relying on resolve_active_room's lazy fallback, which only
+    # sets active_room_id and would leave them with no room_memberships row
+    # (so no WS room broadcasts, and play_sound's membership check would
+    # reject them).
+    from ..services import rooms as rooms_service
+
+    general = await rooms_service.get_general_room(session)
+    await rooms_service.switch_active_room(session, new_user, general)
+
     return new_user

@@ -18,10 +18,11 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
 
 from ..config import Settings
-from ..deps import ActiveUser, CurrentUser, SettingsDep
+from ..deps import ActiveUser, CurrentUser, DbSession, SettingsDep
 from ..models import User
 from ..schemas import TtsSpeakIn, TtsSpeakOut, TtsVoiceOut, TtsVoicesOut, WsTtsEvent
-from ..services import global_mute, ratelimit, storage, tts
+from ..services import global_mute, ratelimit, room_mute, storage, tts
+from ..services.rooms import resolve_active_room
 from ..ws.manager import manager
 
 router = APIRouter(prefix="/tts", tags=["tts"])
@@ -78,6 +79,7 @@ async def tts_voices(_: CurrentUser, settings: SettingsDep) -> TtsVoicesOut:
 async def tts_speak(
     body: TtsSpeakIn,
     user: ActiveUser,
+    session: DbSession,
     settings: SettingsDep,
 ) -> TtsSpeakOut:
     if not settings.tts_enabled:
@@ -92,6 +94,13 @@ async def tts_speak(
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED,
             detail="Sounds are globally muted.",
+        )
+
+    room = await resolve_active_room(session, user)
+    if room_mute.state(room.id).active and not user.is_superadmin:
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Sounds are muted in this room.",
         )
 
     text = body.text.strip()
@@ -128,15 +137,17 @@ async def tts_speak(
     preview_url = f"/api/tts/preview/{token}.mp3"
     duration_ms = storage.probe_duration_ms(out_path)
 
-    await manager.broadcast(
+    await manager.broadcast_to_room(
+        room.id,
         WsTtsEvent(
+            room_id=room.id,
             sound_url=preview_url,
             text=text,
             voice=voice.id,
             by=user.username,
             by_user_id=user.id,
             at=datetime.now(tz=UTC),
-        )
+        ),
     )
 
     return TtsSpeakOut(preview_url=preview_url, duration_ms=duration_ms, voice=voice.id)

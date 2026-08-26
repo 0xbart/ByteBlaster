@@ -20,6 +20,10 @@ class WsClient:
     is_superadmin: bool = False
     is_banned: bool = False
     volume: int = 100
+    # Rooms this user is currently a member of (active + subscribed). Room-
+    # scoped broadcasts are filtered against this set. Kept in sync by
+    # services.rooms via update_room_membership() on every join/leave/kick.
+    room_ids: frozenset[int] = frozenset()
 
 
 class ConnectionManager:
@@ -108,6 +112,48 @@ class ConnectionManager:
             async with self._lock:
                 for ws in dead:
                     self._clients.pop(ws, None)
+
+    async def broadcast_to_room(self, room_id: int, event: BaseModel | dict[str, Any]) -> None:
+        payload = event.model_dump(mode="json") if isinstance(event, BaseModel) else event
+        async with self._lock:
+            targets = [ws for ws, c in self._clients.items() if room_id in c.room_ids]
+        dead: list[WebSocket] = []
+        for ws in targets:
+            try:
+                await ws.send_json(payload)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Dropping dead WS connection: %s", exc)
+                dead.append(ws)
+        if dead:
+            async with self._lock:
+                for ws in dead:
+                    self._clients.pop(ws, None)
+
+    async def broadcast_to_rooms(
+        self, room_ids: set[int] | frozenset[int], event: BaseModel | dict[str, Any]
+    ) -> None:
+        payload = event.model_dump(mode="json") if isinstance(event, BaseModel) else event
+        async with self._lock:
+            targets = [ws for ws, c in self._clients.items() if c.room_ids & room_ids]
+        dead: list[WebSocket] = []
+        for ws in targets:
+            try:
+                await ws.send_json(payload)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Dropping dead WS connection: %s", exc)
+                dead.append(ws)
+        if dead:
+            async with self._lock:
+                for ws in dead:
+                    self._clients.pop(ws, None)
+
+    async def update_room_membership(self, user_id: int, room_ids: frozenset[int]) -> None:
+        """Sync every live socket for ``user_id`` to a fresh room-membership set,
+        so join/leave/kick take effect immediately without a reconnect."""
+        async with self._lock:
+            for ws, c in list(self._clients.items()):
+                if c.user_id == user_id and c.room_ids != room_ids:
+                    self._clients[ws] = replace(c, room_ids=room_ids)
 
     async def send_to_user(self, user_id: int, event: BaseModel | dict[str, Any]) -> None:
         """Send to every socket (tab) belonging to a single user."""

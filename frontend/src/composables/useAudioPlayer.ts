@@ -23,7 +23,10 @@ const unlocked = ref(false);
 const active = ref<Set<HTMLAudioElement>>(new Set());
 const playing = computed(() => active.value.size > 0);
 const playingCount = computed(() => active.value.size);
-const queue: string[] = [];
+const queue: { url: string; roomId?: number }[] = [];
+// Which room a currently-playing element's audio came from, so a room mute
+// can stop only that room's sounds (a global stop-all still clears everyone).
+const elementRoom = new Map<HTMLAudioElement, number>();
 
 function markDone(el: HTMLAudioElement): void {
   if (active.value.delete(el)) {
@@ -51,11 +54,13 @@ function getElement(): HTMLAudioElement {
   return el;
 }
 
-function playOnElement(url: string, volume: number): void {
+function playOnElement(url: string, volume: number, roomId?: number): void {
   const el = getElement();
   el.src = url;
   el.currentTime = 0;
   el.volume = Math.max(0, Math.min(1, volume));
+  if (roomId !== undefined) elementRoom.set(el, roomId);
+  else elementRoom.delete(el);
   void el
     .play()
     .then(() => {
@@ -68,12 +73,22 @@ function playOnElement(url: string, volume: number): void {
     });
 }
 
-function stopAll(): void {
+/** Stop everything, or (with `roomId`) only sounds that came from that room. */
+function stopAll(roomId?: number): void {
   for (const el of pool) {
+    if (roomId !== undefined && elementRoom.get(el) !== roomId) continue;
     if (!el.paused) el.pause();
     el.currentTime = 0;
   }
-  active.value = new Set();
+  if (roomId === undefined) {
+    active.value = new Set();
+  } else {
+    const next = new Set(active.value);
+    for (const el of active.value) {
+      if (elementRoom.get(el) === roomId) next.delete(el);
+    }
+    active.value = next;
+  }
 }
 
 function onFirstGesture(): void {
@@ -101,17 +116,17 @@ export function useAudioPlayer() {
   const audio = useAudioStore();
   const badges = useBadgesStore();
 
-  function play(url: string): void {
+  function play(url: string, roomId?: number): void {
     if (audio.muted) {
       badges.reportMutedPlay(); // Silent Runner easter egg
       return;
     }
     if (!unlocked.value) {
-      queue.push(url);
+      queue.push({ url, roomId });
       if (queue.length > QUEUE_MAX) queue.shift();
       return;
     }
-    playOnElement(url, audio.volume / 100);
+    playOnElement(url, audio.volume / 100, roomId);
   }
 
   return { play, unlocked, playing, playingCount, stopAll };

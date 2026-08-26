@@ -8,26 +8,34 @@ import { usePersonalMutesStore } from "@/stores/personalMutes";
 const MAX_ITEMS = 50;
 
 export type FeedItem =
-  | { kind: "play"; key: string; playId: number; soundId: number; username: string; soundName: string; at: string; muted: boolean }
+  | { kind: "play"; key: string; playId: number; soundId: number; roomId: number; username: string; soundName: string; at: string; muted: boolean }
   | { kind: "join"; key: string; username: string; at: string }
   | { kind: "leave"; key: string; username: string; at: string }
-  | { kind: "sound_added"; key: string; username: string; soundName: string; at: string }
-  | { kind: "sound_updated"; key: string; username: string; soundName: string; at: string }
-  | { kind: "sound_removed"; key: string; username: string; soundName: string; at: string }
+  | { kind: "sound_added"; key: string; roomId: number; username: string; soundName: string; at: string }
+  | { kind: "sound_updated"; key: string; roomId: number; username: string; soundName: string; at: string }
+  | { kind: "sound_removed"; key: string; roomId: number; username: string; soundName: string; at: string }
   | { kind: "mute_on"; key: string; username: string; at: string }
   | { kind: "mute_off"; key: string; username: string | null; at: string }
+  | { kind: "room_mute_on"; key: string; roomId: number; username: string; at: string }
+  | { kind: "room_mute_off"; key: string; roomId: number; username: string | null; at: string }
   | { kind: "ban_on"; key: string; username: string; by: string | null; at: string; durationMinutes: number | null }
   | { kind: "ban_off"; key: string; username: string; by: string | null; at: string }
   | { kind: "badge_earned"; key: string; username: string; badgeName: string; tier: number; icon: string; at: string }
-  | { kind: "tts"; key: string; username: string; text: string; at: string; muted: boolean };
+  | { kind: "tts"; key: string; roomId: number; username: string; text: string; at: string; muted: boolean }
+  | { kind: "room_joined"; key: string; roomId: number; username: string; at: string }
+  | { kind: "room_left"; key: string; roomId: number; username: string; at: string };
 
 export const useHistoryStore = defineStore("history", () => {
   const items = ref<FeedItem[]>([]);
 
-  async function refresh(): Promise<void> {
+  async function refresh(roomIds: number[]): Promise<void> {
+    if (!roomIds.length) {
+      items.value = [];
+      return;
+    }
     const mutes = usePersonalMutesStore();
     const { data } = await api.GET("/api/plays", {
-      params: { query: { limit: MAX_ITEMS } },
+      params: { query: { limit: MAX_ITEMS, room_id: roomIds } },
     });
     if (data) {
       items.value = data.map((p: PlayOut) => ({
@@ -35,6 +43,7 @@ export const useHistoryStore = defineStore("history", () => {
         key: `play-${p.id}`,
         playId: p.id,
         soundId: p.sound_id,
+        roomId: p.room_id,
         username: p.played_by_username,
         soundName: p.sound_display_name,
         at: p.played_at,
@@ -50,6 +59,7 @@ export const useHistoryStore = defineStore("history", () => {
         key: `play-${entry.id}-${Date.now()}`,
         playId: entry.id,
         soundId: entry.sound_id,
+        roomId: entry.room_id,
         username: entry.played_by_username,
         soundName: entry.sound_display_name,
         at: entry.played_at,
@@ -85,6 +95,7 @@ export const useHistoryStore = defineStore("history", () => {
 
   function prependSoundEvent(
     kind: "sound_added" | "sound_updated" | "sound_removed",
+    roomId: number,
     username: string,
     soundName: string,
   ): void {
@@ -92,6 +103,7 @@ export const useHistoryStore = defineStore("history", () => {
       {
         kind,
         key: `${kind}-${username}-${soundName}-${Date.now()}`,
+        roomId,
         username,
         soundName,
         at: new Date().toISOString(),
@@ -157,11 +169,12 @@ export const useHistoryStore = defineStore("history", () => {
     ].slice(0, MAX_ITEMS);
   }
 
-  function prependTts(username: string, text: string, muted: boolean): void {
+  function prependTts(roomId: number, username: string, text: string, muted: boolean): void {
     items.value = [
       {
         kind: "tts" as const,
         key: `tts-${username}-${Date.now()}`,
+        roomId,
         username,
         text,
         at: new Date().toISOString(),
@@ -171,14 +184,66 @@ export const useHistoryStore = defineStore("history", () => {
     ].slice(0, MAX_ITEMS);
   }
 
-  function prependSoundAdded(username: string, soundName: string): void {
-    prependSoundEvent("sound_added", username, soundName);
+  function prependRoomMuteOn(roomId: number, username: string): void {
+    items.value = [
+      {
+        kind: "room_mute_on" as const,
+        key: `room-mute-on-${roomId}-${Date.now()}`,
+        roomId,
+        username,
+        at: new Date().toISOString(),
+      },
+      ...items.value,
+    ].slice(0, MAX_ITEMS);
   }
-  function prependSoundUpdated(username: string, soundName: string): void {
-    prependSoundEvent("sound_updated", username, soundName);
+
+  function prependRoomMuteOff(roomId: number, username: string | null): void {
+    items.value = [
+      {
+        kind: "room_mute_off" as const,
+        key: `room-mute-off-${roomId}-${Date.now()}`,
+        roomId,
+        username,
+        at: new Date().toISOString(),
+      },
+      ...items.value,
+    ].slice(0, MAX_ITEMS);
   }
-  function prependSoundRemoved(username: string, soundName: string): void {
-    prependSoundEvent("sound_removed", username, soundName);
+
+  function prependRoomJoined(roomId: number, username: string): void {
+    items.value = [
+      {
+        kind: "room_joined" as const,
+        key: `room-joined-${roomId}-${username}-${Date.now()}`,
+        roomId,
+        username,
+        at: new Date().toISOString(),
+      },
+      ...items.value,
+    ].slice(0, MAX_ITEMS);
+  }
+
+  function prependRoomLeft(roomId: number, username: string): void {
+    items.value = [
+      {
+        kind: "room_left" as const,
+        key: `room-left-${roomId}-${username}-${Date.now()}`,
+        roomId,
+        username,
+        at: new Date().toISOString(),
+      },
+      ...items.value,
+    ].slice(0, MAX_ITEMS);
+  }
+
+  function prependSoundAdded(roomId: number, username: string, soundName: string): void {
+    prependSoundEvent("sound_added", roomId, username, soundName);
+  }
+  function prependSoundUpdated(roomId: number, username: string, soundName: string): void {
+    prependSoundEvent("sound_updated", roomId, username, soundName);
+  }
+  function prependSoundRemoved(roomId: number, username: string, soundName: string): void {
+    prependSoundEvent("sound_removed", roomId, username, soundName);
   }
 
   return {
@@ -192,6 +257,10 @@ export const useHistoryStore = defineStore("history", () => {
     prependSoundRemoved,
     prependMuteOn,
     prependMuteOff,
+    prependRoomMuteOn,
+    prependRoomMuteOff,
+    prependRoomJoined,
+    prependRoomLeft,
     prependBan,
     prependBadge,
     prependTts,

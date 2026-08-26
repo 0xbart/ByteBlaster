@@ -10,11 +10,13 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 
 from ..config import Settings
-from ..deps import ActiveUser, AdminUser, CurrentUser, DbSession, SettingsDep
+from ..deps import ActiveUser, CurrentUser, DbSession, SettingsDep
+from ..deps_rooms import get_room_membership, is_room_privileged
 from ..models import Category, Sound, sound_favorites
 from ..schemas import SoundOut, SoundPatchIn, WsSoundAddedEvent, WsSoundRemovedEvent, WsSoundUpdatedEvent
 from ..services import storage
 from ..services.download import derive_filename_from_url, download_url
+from ..services.rooms import resolve_active_room
 from .explore import MAX_YT_DIRECT_DURATION_S
 from .tts import PREVIEW_SUBDIR as TTS_PREVIEW_SUBDIR
 from ..services.tags import get_or_create_tags
@@ -69,6 +71,7 @@ async def _ingest_url(url: str, settings: Settings) -> storage.StoredFile:
 def _to_out(sound: Sound, favorite_ids: set[int] | frozenset[int] = frozenset()) -> SoundOut:
     return SoundOut(
         id=sound.id,
+        room_id=sound.room_id,
         display_name=sound.display_name,
         mime_type=sound.mime_type,
         size_bytes=sound.size_bytes,
@@ -110,7 +113,10 @@ async def _load_full(session, sound_id: int) -> Sound | None:
 
 
 @router.get("", response_model=list[SoundOut])
-async def list_sounds(session: DbSession, user: CurrentUser) -> list[SoundOut]:
+async def list_sounds(
+    session: DbSession, user: CurrentUser, room_id: int | None = None
+) -> list[SoundOut]:
+    target_room_id = room_id if room_id is not None else (await resolve_active_room(session, user)).id
     result = await session.execute(
         select(Sound)
         .options(
@@ -118,6 +124,7 @@ async def list_sounds(session: DbSession, user: CurrentUser) -> list[SoundOut]:
             selectinload(Sound.category),
             selectinload(Sound.tags),
         )
+        .where(Sound.room_id == target_room_id)
         .order_by(Sound.created_at.desc())
     )
     fav_rows = await session.execute(
@@ -145,15 +152,19 @@ async def upload_sound(
             detail="Provide exactly one of `file` or `url`.",
         )
 
+    # Sounds always land in the uploader's active room — never client-supplied.
+    room = await resolve_active_room(session, user)
+
     if category_id is not None:
-        if (await session.get(Category, category_id)) is None:
+        category = await session.get(Category, category_id)
+        if category is None or category.room_id != room.id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unknown category_id {category_id}.",
+                detail=f"Unknown category_id {category_id} in this room.",
             )
 
     # Validate + normalize tags before touching storage so a 422 doesn't leak a file.
-    tag_objs, new_tags = await get_or_create_tags(session, tags)
+    tag_objs, new_tags = await get_or_create_tags(session, room.id, tags)
 
     if file is not None:
         stored = await storage.save_upload(file, settings)
@@ -164,6 +175,7 @@ async def upload_sound(
         original_filename = derive_filename_from_url(url)
 
     sound = Sound(
+        room_id=room.id,
         display_name=display_name.strip(),
         original_filename=original_filename,
         file_path=str(stored.path),
@@ -180,7 +192,7 @@ async def upload_sound(
     assert full is not None  # just inserted
 
     out = _to_out(full)
-    await manager.broadcast(WsSoundAddedEvent(sound=out, by=user.username))
+    await manager.broadcast_to_room(room.id, WsSoundAddedEvent(sound=out, by=user.username))
     from ..services import badges
     await badges.on_upload(session, user)
     await badges.on_tag_created(session, user, new_tags)
@@ -198,12 +210,16 @@ async def upload_sound(
 async def patch_sound(
     sound_id: int,
     body: SoundPatchIn,
-    user: AdminUser,
+    user: ActiveUser,
     session: DbSession,
 ) -> SoundOut:
     sound = await _load_full(session, sound_id)
     if sound is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+
+    membership = await get_room_membership(sound.room_id, user, session)
+    if not is_room_privileged(user, membership, "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Room admin only.")
 
     changes = body.model_dump(exclude_unset=True)
     if "display_name" in changes and changes["display_name"] is not None:
@@ -211,22 +227,23 @@ async def patch_sound(
     if "category_id" in changes:
         new_cat = changes["category_id"]
         if new_cat is not None:
-            if (await session.get(Category, new_cat)) is None:
+            category = await session.get(Category, new_cat)
+            if category is None or category.room_id != sound.room_id:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Unknown category_id {new_cat}.",
+                    detail=f"Unknown category_id {new_cat} in this room.",
                 )
         sound.category_id = new_cat
     new_tags = 0
     if "tags" in changes and changes["tags"] is not None:
-        sound.tags, new_tags = await get_or_create_tags(session, changes["tags"])
+        sound.tags, new_tags = await get_or_create_tags(session, sound.room_id, changes["tags"])
 
     await session.commit()
     # expire_on_commit=False means attributes aren't auto-refreshed; explicitly
     # reload relationships so the broadcast reflects the new state.
     await session.refresh(sound, ["uploader", "category", "tags"])
     out = _to_out(sound)
-    await manager.broadcast(WsSoundUpdatedEvent(sound=out, by=user.username))
+    await manager.broadcast_to_room(sound.room_id, WsSoundUpdatedEvent(sound=out, by=user.username))
     from ..services import badges
     await badges.on_sound_edited(session, user)
     await badges.on_tag_created(session, user, new_tags)
@@ -238,20 +255,25 @@ async def delete_sound(sound_id: int, user: CurrentUser, session: DbSession) -> 
     sound = await session.get(Sound, sound_id)
     if sound is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
-    if sound.uploaded_by_user_id != user.id and not user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the uploader or an admin can delete this sound.",
-        )
+    if sound.uploaded_by_user_id != user.id:
+        membership = await get_room_membership(sound.room_id, user, session)
+        if not is_room_privileged(user, membership, "admin"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the uploader or a room admin can delete this sound.",
+            )
+    room_id = sound.room_id
     display_name = sound.display_name
     await session.delete(sound)
     await session.commit()
-    await manager.broadcast(
+    await manager.broadcast_to_room(
+        room_id,
         WsSoundRemovedEvent(
             sound_id=sound_id,
+            room_id=room_id,
             display_name=display_name,
             by=user.username,
-        )
+        ),
     )
     from ..services import badges
     await badges.on_sound_deleted(session, user)

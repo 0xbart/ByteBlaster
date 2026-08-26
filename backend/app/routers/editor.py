@@ -13,6 +13,7 @@ from ..deps import ActiveUser, DbSession, SettingsDep
 from ..models import Category, Sound
 from ..schemas import EditorTrimIn, SoundOut, WsSoundAddedEvent
 from ..services import editor as editor_service
+from ..services.rooms import resolve_active_room
 from ..services.storage import resolve_local_path, resolve_path
 from ..services.tags import get_or_create_tags
 from ..ws.manager import manager
@@ -48,6 +49,7 @@ async def _load_full(session, sound_id: int) -> Sound | None:
 def _to_out(sound: Sound) -> SoundOut:
     return SoundOut(
         id=sound.id,
+        room_id=sound.room_id,
         display_name=sound.display_name,
         mime_type=sound.mime_type,
         size_bytes=sound.size_bytes,
@@ -76,14 +78,17 @@ async def trim_audio(
             detail="Provide exactly one of `sound_id` or `source_url`.",
         )
 
+    room = await resolve_active_room(session, user)
+
     if body.category_id is not None:
-        if (await session.get(Category, body.category_id)) is None:
+        category = await session.get(Category, body.category_id)
+        if category is None or category.room_id != room.id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unknown category_id {body.category_id}.",
+                detail=f"Unknown category_id {body.category_id} in this room.",
             )
 
-    tag_objs, new_tags = await get_or_create_tags(session, body.tags)
+    tag_objs, new_tags = await get_or_create_tags(session, room.id, body.tags)
 
     # Track what kind of action this trim is, for badge hooks after commit.
     is_edit = body.sound_id is not None  # re-trimming an existing board sound
@@ -120,6 +125,7 @@ async def trim_audio(
     )
 
     sound = Sound(
+        room_id=room.id,
         display_name=body.display_name.strip(),
         original_filename=None,
         file_path=str(stored.path),
@@ -136,7 +142,7 @@ async def trim_audio(
     assert full is not None
 
     out = _to_out(full)
-    await manager.broadcast(WsSoundAddedEvent(sound=out, by=user.username))
+    await manager.broadcast_to_room(room.id, WsSoundAddedEvent(sound=out, by=user.username))
     from ..services import badges
     await badges.on_upload(session, user)
     await badges.on_tag_created(session, user, new_tags)

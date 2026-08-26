@@ -48,7 +48,7 @@
           Members
         </a>
         <a
-          v-if="isAdmin || isBanmaster"
+          v-if="isAdmin || isBanmaster || hasAnyRoomRole"
           class="navbar-item has-text-white"
           :class="{ 'is-active': view === 'admin' }"
           @click="view = 'admin'"
@@ -57,6 +57,7 @@
         </a>
       </div>
       <div class="navbar-end">
+        <RoomSwitcher v-if="me" />
         <a
           v-if="me"
           class="navbar-item has-text-white"
@@ -171,7 +172,7 @@
       v-else-if="audioPlaying"
       class="audio-playing-banner"
       role="button"
-      @click="audioStop"
+      @click="() => audioStop()"
     >
       <b-icon icon="stop" pack="fas" size="is-small" class="mr-2" />
       Click to stop playing sound (or press M)
@@ -217,7 +218,7 @@
           <StatsView v-if="view === 'stats'" />
           <MembersView v-if="view === 'members'" />
           <ProfileView v-if="view === 'profile'" />
-          <AdminPanel v-if="view === 'admin' && (isAdmin || isBanmaster)" />
+          <AdminPanel v-if="view === 'admin' && (isAdmin || isBanmaster || hasAnyRoomRole)" />
         </template>
       </div>
     </main>
@@ -267,6 +268,8 @@ import { useCategoriesStore } from "./stores/categories";
 import { useTagsStore } from "./stores/tags";
 import { useStatsStore } from "./stores/stats";
 import { useGlobalMuteStore } from "./stores/globalMute";
+import { useRoomsStore } from "./stores/rooms";
+import RoomSwitcher from "./components/RoomSwitcher.vue";
 import { usePartyStore } from "./stores/party";
 import { releaseBalloons } from "./composables/useBalloons";
 import { releaseEmoji } from "./composables/useEmojiRain";
@@ -289,6 +292,7 @@ const categoriesStore = useCategoriesStore();
 const tagsStore = useTagsStore();
 const statsStore = useStatsStore();
 const globalMute = useGlobalMuteStore();
+const roomsStore = useRoomsStore();
 const party = usePartyStore();
 const editorStore = useEditorStore();
 
@@ -334,6 +338,7 @@ function onMuteToggle(): void {
   void badges.reportMute();
 }
 const { me, loaded, needsClaim, isAdmin, isSuperadmin, isMutemaster, isBanmaster, serverDown } = storeToRefs(userStore);
+const hasAnyRoomRole = computed(() => roomsStore.myMemberships.some((m) => m.role !== "member"));
 const { banned: isBanned } = storeToRefs(ban);
 
 // Seed ban state on load and whenever the current user record changes.
@@ -646,6 +651,7 @@ watch(
       void tagsStore.refresh();
       void statsStore.refresh();
       void globalMute.refresh();
+      void roomsStore.refresh();
     }
   },
   { immediate: true },

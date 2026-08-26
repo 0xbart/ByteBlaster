@@ -37,3 +37,10 @@ export type UserMuteOut = components["schemas"]["UserMuteOut"];
 export type TtsVoiceOut = components["schemas"]["TtsVoiceOut"];
 export type TtsVoicesOut = components["schemas"]["TtsVoicesOut"];
 export type TtsSpeakOut = components["schemas"]["TtsSpeakOut"];
+export type RoomOut = components["schemas"]["RoomOut"];
+export type RoomMembershipOut = components["schemas"]["RoomMembershipOut"];
+export type RoomMemberOut = components["schemas"]["RoomMemberOut"];
+// RoomMembershipOut.role is a plain `str` on the backend (it always holds one
+// of these four values, but isn't typed as a literal there); RoomRoleSetIn.role
+// is the Literal-typed source of truth to pull the union from.
+export type RoomRole = components["schemas"]["RoomRoleSetIn"]["role"];

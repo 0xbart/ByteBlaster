@@ -36,7 +36,7 @@ async def _expire(play_id: int) -> None:
 
 
 async def record_vote(
-    play_id: int, user_id: int, username: str, direction: str
+    play_id: int, room_id: int, user_id: int, username: str, direction: str
 ) -> WsVoteEvent | None:
     """Upsert a user's vote; return the new tally event, or None if ignored.
 
@@ -58,6 +58,7 @@ async def record_vote(
     down = sum(1 for v in voters if v.direction == "down")
     return WsVoteEvent(
         play_id=play_id,
+        room_id=room_id,
         by=username,
         direction=direction,  # type: ignore[arg-type]
         up=up,

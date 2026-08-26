@@ -50,6 +50,12 @@ class User(Base):
     is_banned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     # NULL while banned = indefinite ban; otherwise the ban auto-expires at this time.
     ban_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The room whose board/uploads/plays this user currently targets. NULL (room
+    # deleted out from under them) is treated as "fall back to General" at every
+    # read site — see services/rooms.py:resolve_active_room.
+    active_room_id: Mapped[int | None] = mapped_column(
+        ForeignKey("rooms.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -61,11 +67,70 @@ class User(Base):
     )
 
 
-class Category(Base):
-    __tablename__ = "categories"
+class Room(Base):
+    """A joinable space with its own sounds/categories/tags and roles.
+
+    ``is_default`` marks the one "General" room every user always belongs to
+    (created by the 0016 migration) — it can never be left or deleted, which
+    guarantees every user always has somewhere to be.
+    """
+
+    __tablename__ = "rooms"
+    __table_args__ = (
+        Index("uq_rooms_name_lower", text("lower(name)"), unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(20), nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # SET NULL, not CASCADE: a room outlives its creator's account.
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    memberships: Mapped[list["RoomMembership"]] = relationship(
+        back_populates="room", cascade="all, delete-orphan"
+    )
+
+
+class RoomMembership(Base):
+    """One user's join + role in one room. Existing = "joined/subscribed".
+
+    ``role`` is a ranked hierarchy (admin > mutemaster/kickmaster > member),
+    unlike the independent global role booleans on ``User`` — see
+    deps_rooms.ROOM_ROLE_RANK for the comparison this enables.
+    """
+
+    __tablename__ = "room_memberships"
+    __table_args__ = (
+        UniqueConstraint("room_id", "user_id", name="uq_room_membership"),
+        Index("ix_room_memberships_user", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="member", server_default="member")
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    room: Mapped[Room] = relationship(back_populates="memberships")
+    user: Mapped[User] = relationship()
+
+
+class Category(Base):
+    __tablename__ = "categories"
+    __table_args__ = (
+        UniqueConstraint("room_id", "name", name="uq_categories_room_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -77,6 +142,7 @@ class Sound(Base):
     __tablename__ = "sounds"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False)
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
     original_filename: Mapped[str | None] = mapped_column(String(255))
     file_path: Mapped[str] = mapped_column(String(512), nullable=False)
@@ -98,7 +164,10 @@ class Sound(Base):
     tags: Mapped[list["Tag"]] = relationship(secondary=sound_tags, back_populates="sounds")
     plays: Mapped[list["Play"]] = relationship(back_populates="sound", cascade="all, delete-orphan")
 
-    __table_args__ = (Index("ix_sounds_created_at_desc", created_at.desc()),)
+    __table_args__ = (
+        Index("ix_sounds_created_at_desc", created_at.desc()),
+        Index("ix_sounds_room_id", "room_id"),
+    )
 
 
 class EventSound(Base):
@@ -121,9 +190,13 @@ class EventSound(Base):
 
 class Tag(Base):
     __tablename__ = "tags"
+    __table_args__ = (
+        UniqueConstraint("room_id", "name", name="uq_tags_room_name"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -138,6 +211,11 @@ class Play(Base):
     sound_id: Mapped[int] = mapped_column(
         ForeignKey("sounds.id", ondelete="CASCADE"), nullable=False
     )
+    # Denormalized copy of sound.room_id at play-time: a sound never changes
+    # room, but the uploader can delete their own sound (cascading its plays)
+    # independent of admin action, so room-scoped activity queries/broadcasts
+    # need a plain indexed column rather than a join through sounds.
+    room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False)
     played_by_user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -151,6 +229,7 @@ class Play(Base):
     __table_args__ = (
         Index("ix_plays_played_at_desc", played_at.desc()),
         Index("ix_plays_sound_id", sound_id),
+        Index("ix_plays_room_id", "room_id"),
     )
 
 

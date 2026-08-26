@@ -3,6 +3,7 @@ import { ref } from "vue";
 
 import { api } from "@/api";
 import type { TagOut } from "@/api";
+import { useRoomsStore } from "@/stores/rooms";
 
 export const useTagsStore = defineStore("tags", () => {
   const tags = ref<TagOut[]>([]);
@@ -22,8 +23,13 @@ export const useTagsStore = defineStore("tags", () => {
     const known = new Set(tags.value.map((t) => t.name));
     const missing = names.filter((n) => !known.has(n));
     if (!missing.length) return;
+    // These come from an upload/edit the user just made in their own active
+    // room, so that's the correct room_id for the stub (real value arrives on
+    // the next refetch/WS-confirmed sync anyway).
+    const roomId = useRoomsStore().activeRoomId ?? -1;
     const stub = missing.map((name) => ({
       id: -1,
+      room_id: roomId,
       name,
       created_at: new Date().toISOString(),
       sound_count: 1,

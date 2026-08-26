@@ -31,6 +31,7 @@ from ..schemas import (
     YoutubeFetchOut,
 )
 from ..services import storage
+from ..services.rooms import resolve_active_room
 from ..services.tags import get_or_create_tags
 from ..ws.manager import manager
 
@@ -490,19 +491,23 @@ async def import_local(
     session: DbSession,
     settings: SettingsDep,
 ) -> SoundOut:
+    room = await resolve_active_room(session, user)
+
     if body.category_id is not None:
-        if (await session.get(Category, body.category_id)) is None:
+        category = await session.get(Category, body.category_id)
+        if category is None or category.room_id != room.id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unknown category_id {body.category_id}.",
+                detail=f"Unknown category_id {body.category_id} in this room.",
             )
 
-    tag_objs, new_tags = await get_or_create_tags(session, body.tags)
+    tag_objs, new_tags = await get_or_create_tags(session, room.id, body.tags)
 
     src = storage.resolve_local_path(body.rel, settings)
     stored = storage.store_local_copy(src, settings)
 
     sound = Sound(
+        room_id=room.id,
         display_name=body.display_name.strip(),
         original_filename=src.name,
         file_path=str(stored.path),
@@ -528,6 +533,7 @@ async def import_local(
     full = result.scalar_one()
     out = SoundOut(
         id=full.id,
+        room_id=full.room_id,
         display_name=full.display_name,
         mime_type=full.mime_type,
         size_bytes=full.size_bytes,
@@ -541,7 +547,7 @@ async def import_local(
         is_favorite=False,
         duration_ms=full.duration_ms,
     )
-    await manager.broadcast(WsSoundAddedEvent(sound=out, by=user.username))
+    await manager.broadcast_to_room(room.id, WsSoundAddedEvent(sound=out, by=user.username))
     from ..services import badges
     await badges.on_upload(session, user)
     await badges.on_tag_created(session, user, new_tags)

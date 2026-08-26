@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 
 from ..config import Settings, get_settings
 from ..deps import ActiveUser, CurrentUser, DbSession, MutemasterUser
+from ..models import RoomMembership
 from ..schemas import GlobalMuteSetIn, GlobalMuteState, WsGlobalMuteEvent, WsStopAllEvent
 from ..services import global_mute, ratelimit
 from ..ws.manager import manager
@@ -48,6 +50,17 @@ async def stop_all(
             detail=f"Rate limit: max {settings.rate_limit_stopall} stop-all per {window}s. Try again in {retry_in}s.",
             headers={"Retry-After": str(retry_in)},
         )
-    await manager.broadcast(WsStopAllEvent(by=user.username))
+    # Stop-all is scoped to every room the caller has joined (active +
+    # subscribed) — a sitewide stop would incorrectly silence rooms they
+    # aren't even in.
+    room_ids = frozenset(
+        r[0]
+        for r in (
+            await session.execute(
+                select(RoomMembership.room_id).where(RoomMembership.user_id == user.id)
+            )
+        ).all()
+    )
+    await manager.broadcast_to_rooms(room_ids, WsStopAllEvent(by=user.username))
     from ..services import badges
     await badges.award_one_shot(session, user, "kill_switch")

@@ -36,8 +36,10 @@ def normalize_tag_names(names: list[str]) -> list[str]:
     return out
 
 
-async def get_or_create_tags(session: AsyncSession, names: list[str]) -> tuple[list[Tag], int]:
-    """Resolve tag names to rows, creating missing ones.
+async def get_or_create_tags(
+    session: AsyncSession, room_id: int, names: list[str]
+) -> tuple[list[Tag], int]:
+    """Resolve tag names to rows within ``room_id``, creating missing ones.
 
     Returns ``(tags, new_count)`` where ``new_count`` is how many brand-new tag
     names were introduced by this call (drives the Tagger badge).
@@ -46,13 +48,15 @@ async def get_or_create_tags(session: AsyncSession, names: list[str]) -> tuple[l
     if not cleaned:
         return [], 0
     existing = (
-        await session.execute(select(Tag).where(Tag.name.in_(cleaned)))
+        await session.execute(
+            select(Tag).where(Tag.room_id == room_id, Tag.name.in_(cleaned))
+        )
     ).scalars().all()
     by_name = {t.name: t for t in existing}
     new_count = 0
     for n in cleaned:
         if n not in by_name:
-            t = Tag(name=n)
+            t = Tag(room_id=room_id, name=n)
             session.add(t)
             by_name[n] = t
             new_count += 1

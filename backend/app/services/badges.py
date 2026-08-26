@@ -74,6 +74,11 @@ ONESHOT: tuple[BadgeSpec, ...] = (
               "account-off", "special"),
     BadgeSpec("sourcerer", "Sourcerer", "Add sounds from every source: YouTube, "
               "MyInstants and local.", "source-branch", "sourcing"),
+    BadgeSpec("founder", "Founder", "Create a room.", "home-plus", "rooms"),
+    BadgeSpec("ghost_town", "Ghost Town",
+              "Leave a room as its last member, deleting it.", "home-remove", "rooms"),
+    BadgeSpec("guest_star", "Guest Star", "Join a room you didn't create.",
+              "account-multiple-plus", "rooms"),
     # Secret — hidden in the catalog until earned.
     BadgeSpec("reaper", "Reaper", "Delete a sound from the board.", "delete-sweep",
               "secret", secret=True),
