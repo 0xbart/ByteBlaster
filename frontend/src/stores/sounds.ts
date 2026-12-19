@@ -187,6 +187,13 @@ export const useSoundsStore = defineStore("sounds", () => {
     }
   }
 
+  function playRandom(): void {
+    const list = sortedByName.value;
+    if (!list.length) return;
+    const pick = list[Math.floor(Math.random() * list.length)];
+    void play(pick.id);
+  }
+
   function upsert(sound: SoundOut): void {
     const idx = sounds.value.findIndex((s) => s.id === sound.id);
     if (idx >= 0) {
@@ -267,6 +274,7 @@ export const useSoundsStore = defineStore("sounds", () => {
     update,
     remove,
     play,
+    playRandom,
     favorite,
     unfavorite,
     upsert,

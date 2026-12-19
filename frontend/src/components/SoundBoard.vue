@@ -11,7 +11,14 @@
         class="filter-input"
         @keyup.enter="onFilterEnter"
       />
-      <b-button type="is-info" icon-left="dice-6" @click="onRandom" :disabled="!sounds.sortedByName.length">
+      <b-button
+        type="is-info"
+        icon-left="dice-6"
+        title="Play a random sound (R)"
+        aria-keyshortcuts="R"
+        @click="sounds.playRandom()"
+        :disabled="!sounds.sortedByName.length"
+      >
         Random
       </b-button>
       <b-button type="is-primary" icon-left="upload" @click="showUpload = true">
@@ -204,13 +211,6 @@ onMounted(() => {
   void sounds.refresh();
   void nextTick(() => filterInput.value?.focus?.());
 });
-
-function onRandom(): void {
-  const list = sounds.sortedByName;
-  if (!list.length) return;
-  const pick = list[Math.floor(Math.random() * list.length)];
-  void sounds.play(pick.id);
-}
 
 function onFilterEnter(): void {
   // If the search has narrowed down to exactly one sound, play it.

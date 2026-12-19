@@ -546,18 +546,22 @@ function onGlobalKey(ev: KeyboardEvent): void {
   trackKonami(ev);
   const k = ev.key.toLowerCase();
   const isDigit = k.length === 1 && k >= "0" && k <= "9";
-  if (k !== "m" && k !== "k" && k !== "u" && k !== "d" && k !== "f" && k !== "h" && !isDigit)
-    return;
+  if (!isDigit && !["m", "k", "u", "d", "f", "h", "r"].includes(k)) return;
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  // Banned users can still stop their own audio (m) but cannot play/vote/kill-all.
-  if (isBanned.value && (k === "k" || k === "u" || k === "d" || isDigit)) {
-    ev.preventDefault();
-    return;
-  }
   const t = ev.target as HTMLElement | null;
   if (t) {
     const tag = t.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t.isContentEditable) return;
+  }
+  // Banned users can still stop their own audio (m) but cannot play/vote/kill-all.
+  if (isBanned.value && (k === "k" || k === "u" || k === "d" || k === "r" || isDigit)) {
+    ev.preventDefault();
+    return;
+  }
+  if (k === "r") {
+    ev.preventDefault();
+    if (!ev.repeat) soundsStore.playRandom();
+    return;
   }
   if (isDigit) {
     // Personal quick slot: play the sound bound to this number (no-op if unbound).
